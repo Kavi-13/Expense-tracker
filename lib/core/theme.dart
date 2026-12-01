@@ -19,6 +19,9 @@ class AppColors {
   static const primary = Color(0xFF2563EB); // filled buttons (white text passes 4.5:1)
   static const accent = Color(0xFF60A5FA); // links, highlights
   static const selected = Color(0x383B82F6);
+  static const highlightBorder = Color(0x5960A5FA); // highlighted card outline
+  static const avatarBg = Color(0xFF1E3A8A);
+  static const avatarText = Color(0xFFDBEAFE);
 
   // Semantic money colours (text).
   static const income = Color(0xFF34D399);
@@ -104,10 +107,24 @@ ThemeData buildTheme() {
       ),
     ),
     dialogTheme: const DialogThemeData(backgroundColor: AppColors.surface),
-    bottomSheetTheme: const BottomSheetThemeData(backgroundColor: Color(0xFF0F1626), surfaceTintColor: Colors.transparent),
+    bottomSheetTheme: const BottomSheetThemeData(backgroundColor: AppColors.field, surfaceTintColor: Colors.transparent),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
 }
 
 /// Tabular figures so ₹ amounts line up.
 const tabular = [FontFeature.tabularFigures()];
+
+/// Shared text styles (DRY: no ad-hoc TextStyles in views).
+class AppText {
+  AppText._();
+  static const cardTitle = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.text);
+  static const rowLabel = TextStyle(fontSize: 14, fontWeight: FontWeight.w500);
+  static const label = TextStyle(fontSize: 12, color: AppColors.muted);
+  static const tag = TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
+  static const body = TextStyle(fontSize: 14, color: AppColors.textSoft, height: 1.45);
+  static const small = TextStyle(fontSize: 13, color: AppColors.muted);
+  static const value = TextStyle(fontSize: 20, fontWeight: FontWeight.w600, fontFeatures: tabular);
+  static const hero = TextStyle(fontSize: 44, fontWeight: FontWeight.w600, letterSpacing: -0.5, fontFeatures: tabular);
+  static const num = TextStyle(fontSize: 14, fontFeatures: tabular);
+}

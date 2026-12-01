@@ -39,9 +39,9 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nav = context.watch<NavController>();
-    final loading = context.select<AppController, bool>((a) => a.loading);
+    final ready = context.select<AppController, bool>((a) => a.hasData);
     return Scaffold(
-      body: loading
+      body: !ready
           ? const Center(child: CircularProgressIndicator())
           : IndexedStack(index: nav.tab.index, children: [for (final t in AppTab.values) _pages[t]!]),
       bottomNavigationBar: NavigationBar(

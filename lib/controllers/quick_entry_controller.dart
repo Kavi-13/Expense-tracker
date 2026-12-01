@@ -84,6 +84,7 @@ class QuickEntryController extends ChangeNotifier {
   final Set<EntrySection> expanded = {EntrySection.expense};
   bool saving = false;
   bool showErrors = false;
+  bool _disposed = false;
 
   QuickEntryController(this.app, DateTime day) : day = dateOnly(day) {
     for (final s in EntrySection.values) {
@@ -132,7 +133,12 @@ class QuickEntryController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Amount typing doesn't rebuild the sheet (keeps the cursor); only totals listen.
+  void clearPerson(EntrySection s, int i) {
+    rows[s]![i].person = null;
+    notifyListeners();
+  }
+
+  /// Updates the row's amount; the field keeps its own text controller, so the cursor stays put.
   void setAmount(EntrySection s, int i, String text) {
     rows[s]![i].amountText = text;
     notifyListeners();
@@ -149,6 +155,33 @@ class QuickEntryController extends ChangeNotifier {
   /// Balance a person currently has, for the "Settles Ravi's receivable" hint.
   int? openReceivable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.owesYou;
   int? openPayable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.youOwe;
+
+  static const _shortLabels = ['Out', 'In', 'Invested', 'Lent', 'Borrowed'];
+
+  /// "Out ₹610 · In ₹2,000 · Invested ₹1,000" — only sections with a non-zero total.
+  String get headerSummary => [
+        for (final s in EntrySection.values)
+          if (sectionTotal(s) > 0) '${_shortLabels[s.index]} ${inr(sectionTotal(s))}',
+      ].join(' · ');
+
+  /// Open balance before → after this row, for repayment / paid-back rows of an
+  /// existing person. Null when there is nothing to settle.
+  ({String firstName, int before, int after, bool receivable})? settlement(DraftRow r) {
+    final receivable = r.kind == EntryKind.repayment;
+    if (!receivable && r.kind != EntryKind.paidBack) return null;
+    final before = receivable ? openReceivable(r.person) : openPayable(r.person);
+    if (before == null || before <= 0) return null;
+    final after = before - (r.amount ?? 0);
+    return (
+      firstName: r.person!.name.trim().split(RegExp(r'\s+')).first,
+      before: before,
+      after: after < 0 ? 0 : after,
+      receivable: receivable,
+    );
+  }
+
+  /// Name shown for a saved entry: category, or the person's name.
+  String savedLabel(Entry e) => e.category ?? app.personById(e.personId)?.name ?? '';
 
   /// Returns the number of entries saved, or null if validation failed.
   Future<int?> save() async {
@@ -186,9 +219,14 @@ class QuickEntryController extends ChangeNotifier {
     notifyListeners();
     try {
       await app.saveEntries(entries, [for (final p in newPeople) Person(name: p.name, phone: p.phone)]);
-    } finally {
+    } catch (_) {
+      if (_disposed) rethrow;
       saving = false;
+      notifyListeners(); // re-enable Save so the user can retry
+      rethrow;
     }
+    saving = false;
+    if (_disposed) return entries.length; // sheet closed while saving
     for (final s in EntrySection.values) {
       rows[s] = [_newRow(s)];
     }
@@ -200,6 +238,12 @@ class QuickEntryController extends ChangeNotifier {
   Future<void> markNoSpend() => app.setNoSpend(day, true);
   Future<void> deleteSaved(int id) async {
     await app.deleteEntry(id);
-    notifyListeners();
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

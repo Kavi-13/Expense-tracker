@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/format.dart';
+import '../../core/theme.dart';
 
 /// Rupee amount input: digits and up to 2 decimals, numeric keyboard.
 class AmountField extends StatefulWidget {
@@ -49,8 +50,8 @@ Future<int?> askAmount(BuildContext context, {required String title, int current
           title: Text(title),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             AmountField(initial: text, autofocus: true, onChanged: (v) => setState(() => text = v)),
-            const SizedBox(height: 8),
-            Text(helper, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: AppSpace.sm),
+            Text(helper, style: AppText.label),
           ]),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),

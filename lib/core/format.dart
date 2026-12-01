@@ -1,7 +1,7 @@
 import 'package:intl/intl.dart';
 
 final _inr = NumberFormat.decimalPattern('en_IN');
-final _inr2 = NumberFormat('#,##,##0.##', 'en_IN');
+final _inr2 = NumberFormat('#,##,##0.00', 'en_IN');
 
 /// ₹ with Indian grouping. Paise are shown only when non-zero.
 String inr(int paise, {bool signed = false}) {

@@ -1,8 +1,247 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
-// PLACEHOLDER — to be implemented.
+import '../controllers/app_controller.dart';
+import '../controllers/nav_controller.dart';
+import '../controllers/view_models.dart';
+import '../core/format.dart';
+import '../core/theme.dart';
+import 'people_view.dart';
+import 'quick_entry_view.dart';
+import 'widgets/common.dart';
+import 'widgets/day_calendar.dart';
+import 'widgets/month_bar.dart';
+
+/// Home: safe-to-spend, month tiles, daily calendar, budgets, investments, people.
 class HomeView extends StatelessWidget {
   const HomeView({super.key});
+
   @override
-  Widget build(BuildContext context) => const Center(child: Text('HomeView'));
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final s = app.summary;
+    final kept = s.keptRatio;
+    return Scaffold(
+      appBar: const MonthAppBar(),
+      floatingActionButton: FloatingActionButton.extended(
+        tooltip: 'Quick entry for today',
+        onPressed: () => showQuickEntry(context, app.today),
+        icon: const Icon(Icons.add),
+        label: const Text('Today'),
+      ),
+      body: ScreenList(
+        onRefresh: app.load,
+        children: [
+          const _Hero(),
+          PairRow(
+            StatTile(label: 'Income', value: inr(s.income), valueColor: AppColors.income),
+            StatTile(label: 'Spent', value: inr(s.spent), valueColor: AppColors.expense),
+          ),
+          PairRow(
+            StatTile(label: 'Invested', value: inr(s.invested), valueColor: AppColors.invest),
+            StatTile(label: 'Kept', value: kept == null ? '—' : pct(kept)),
+          ),
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.lg, AppSpace.md, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                child: CardTitle('Daily spend',
+                    trailing: Text('${s.loggedDayCount} of ${s.lastLoggableDay} days logged', style: AppText.small)),
+              ),
+              const SizedBox(height: AppSpace.md),
+              DayCalendar(summary: s, onDay: (d) => showQuickEntry(context, d)),
+              const SizedBox(height: AppSpace.md),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                child: Legend([
+                  ('Missed, tap to add', AppColors.expense),
+                  ('Today', AppColors.accent),
+                  ('No-spend day (₹0)', AppColors.income),
+                ]),
+              ),
+            ]),
+          ),
+          const _BudgetCard(),
+          const _InvestCard(),
+          PairRow(
+            StatTile(
+              label: 'Others owe you',
+              value: inr(app.ledger.totalOwedToYou),
+              valueColor: AppColors.receivable,
+              caption: 'Receivable · ${_people(app.ledger.peopleOwingYou)}',
+              onTap: () => _openPeople(context),
+            ),
+            StatTile(
+              label: 'You owe',
+              value: inr(app.ledger.totalYouOwe),
+              valueColor: AppColors.warn,
+              caption: 'Payable · ${_people(app.ledger.peopleYouOwe)}',
+              onTap: () => _openPeople(context),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppSpace.xs),
+            child: Row(children: [
+              Icon(Icons.smartphone, size: 16, color: AppColors.muted),
+              SizedBox(width: AppSpace.sm),
+              Expanded(child: Text('Saved on this phone · Google Sheets sync coming next', style: AppText.label)),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _people(int n) => n == 1 ? '1 person' : '$n people';
+
+  static void _openPeople(BuildContext context) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PeopleView()));
+}
+
+/// "Safe to spend ₹X per day" (or the month total when there is no per-day figure).
+class _Hero extends StatelessWidget {
+  const _Hero();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final s = app.summary;
+    final monthName = app.monthName;
+    final safe = s.safePerDay;
+
+    if (!app.hasBudget) {
+      return AppCard(
+        padding: const EdgeInsets.all(AppSpace.xl),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(s.isCurrentMonth ? 'Spent this month' : 'Spent in $monthName', style: AppText.small),
+          const SizedBox(height: 2),
+          Text(inr(s.spent), style: AppText.hero),
+          Text('Set budgets to see how much is safe to spend each day.', style: AppText.body),
+          const SizedBox(height: AppSpace.sm),
+          TextButton(
+            onPressed: () => context.read<NavController>().go(AppTab.budgets),
+            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm)),
+            child: const Text('Set budgets'),
+          ),
+        ]),
+      );
+    }
+
+    final status = app.budgetStatus;
+    final over = status == BudgetStatus.over;
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpace.xl),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(safe != null ? 'Safe to spend' : 'Spent in $monthName', style: AppText.small),
+        const SizedBox(height: 2),
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(inr(safe ?? s.spent), style: AppText.hero))),
+          if (safe != null) ...[
+            const SizedBox(width: 6),
+            Text('per day', style: AppText.body.copyWith(fontSize: 16, color: AppColors.muted)),
+          ],
+        ]),
+        Text(
+          safe != null
+              ? 'for the ${s.daysLeft} ${s.daysLeft == 1 ? 'day' : 'days'} left in $monthName'
+              : 'against a ${inr(s.budgetTotal)} budget',
+          style: AppText.body,
+        ),
+        const SizedBox(height: 18),
+        ThinBar(ratio: app.budgetRatio, color: status.color, height: 8),
+        const SizedBox(height: AppSpace.sm),
+        Row(children: [
+          Expanded(child: Text('${inr(s.spent)} spent', style: AppText.body.copyWith(fontSize: 13))),
+          const SizedBox(width: AppSpace.sm),
+          Flexible(
+            child: Text(
+              over ? '${inr(-s.budgetLeft)} over ${inr(s.budgetTotal)}' : '${inr(s.budgetLeft)} left of ${inr(s.budgetTotal)}',
+              textAlign: TextAlign.right,
+              style: AppText.body.copyWith(fontSize: 13, color: over ? AppColors.expense : AppColors.textSoft),
+            ),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _BudgetCard extends StatelessWidget {
+  const _BudgetCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final nav = context.read<NavController>();
+    final lines = app.budgetedLines;
+    final link = TextButton(
+      onPressed: () => nav.go(AppTab.budgets),
+      child: Text(lines.isEmpty ? 'Set limits' : 'Edit limits'),
+    );
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        CardTitle('Budget-wise spent', trailing: link),
+        const SizedBox(height: AppSpace.xs),
+        if (lines.isNotEmpty)
+          Gap([
+            for (final l in lines) ProgressRow.budget(l),
+          ])
+        else if (app.summary.spentByCategory.isEmpty)
+          const EmptyNote('Nothing spent yet this month')
+        else
+          Gap(gap: AppSpace.sm, [
+            for (final MapEntry(key: c, value: v) in app.summary.spentByCategory.entries)
+              Row(children: [
+                Expanded(child: Text(c, style: AppText.body)),
+                Text(inr(v), style: AppText.num.copyWith(color: AppColors.muted)),
+              ]),
+          ]),
+      ]),
+    );
+  }
+}
+
+class _InvestCard extends StatelessWidget {
+  const _InvestCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final inv = app.investment;
+    final streak = inv.streak;
+    return AppCard(
+      onTap: () => context.read<NavController>().go(AppTab.invest),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const CardTitle('Investments', trailing: Icon(Icons.chevron_right, color: AppColors.muted, size: 20)),
+        const SizedBox(height: 10),
+        Row(children: [
+          const Text('This month', style: AppText.body),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: inr(inv.thisMonth), style: const TextStyle(fontWeight: FontWeight.w600)),
+                TextSpan(
+                  text: app.investGoal > 0 ? ' of ${inr(app.investGoal)} goal' : ' · no goal set',
+                  style: const TextStyle(color: AppColors.muted),
+                ),
+              ]),
+              textAlign: TextAlign.right,
+              style: AppText.num,
+            ),
+          ),
+        ]),
+        if (app.investGoal > 0) ...[
+          const SizedBox(height: 6),
+          ThinBar(ratio: app.investGoalRatio, color: AppColors.invest),
+        ],
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: Text('Total put in: ${inr(inv.total)}', style: AppText.small)),
+          Text(streak == 0 ? 'No streak yet' : (streak == 1 ? '1 month' : '$streak months in a row'), style: AppText.small),
+        ]),
+      ]),
+    );
+  }
 }

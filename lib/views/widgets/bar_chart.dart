@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
-import 'common.dart';
 
 /// One x-axis slot: one or more bars (grouped), with tooltip text.
 class BarGroup {

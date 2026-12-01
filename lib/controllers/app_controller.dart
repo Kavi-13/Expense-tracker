@@ -21,6 +21,10 @@ class AppController extends ChangeNotifier {
   late DateTime month;
   bool loading = true;
 
+  /// True once the first load finished. Later month switches keep showing the
+  /// previous data until the new month arrives (screens stay mounted).
+  bool hasData = false;
+
   List<Entry> _trendEntries = [];
   List<Entry> _ledgerEntries = [];
   List<Entry> _investments = [];
@@ -62,6 +66,7 @@ class AppController extends ChangeNotifier {
     investGoal = results[6] as int;
     _derive();
     loading = false;
+    hasData = true;
     notifyListeners();
   }
 
@@ -97,9 +102,14 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  Future<void> changeMonth(int delta) async {
-    final next = addMonths(month, delta);
-    if (next.isAfter(monthStart(today))) return;
+  Future<void> changeMonth(int delta) => _goTo(addMonths(month, delta));
+
+  /// Switches to the month containing [day] (if not already viewed) and loads it,
+  /// so [entriesOn] / [isNoSpend] cover that day. Used before opening quick entry.
+  Future<void> showMonthOf(DateTime day) => _goTo(monthStart(day));
+
+  Future<void> _goTo(DateTime next) async {
+    if (next == month || next.isAfter(monthStart(today))) return;
     month = next;
     loading = true;
     notifyListeners();
@@ -107,6 +117,7 @@ class AppController extends ChangeNotifier {
   }
 
   /// Entries saved on one calendar day (for the quick-entry sheet).
+  /// Only days in the viewed month are loaded: call [showMonthOf] first.
   List<Entry> entriesOn(DateTime day) {
     final k = dayKey(day);
     return _trendEntries.where((e) => e.day == k).toList();

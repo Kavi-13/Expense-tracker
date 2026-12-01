@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../controllers/view_models.dart';
 import '../../core/theme.dart';
 import '../../models/entry.dart';
 import '../../models/insights.dart';
@@ -16,7 +17,7 @@ class AppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppSpace.radius),
-      side: BorderSide(color: highlight ? const Color(0x5960A5FA) : AppColors.hairline),
+      side: BorderSide(color: highlight ? AppColors.highlightBorder : AppColors.hairline),
     );
     return Material(
       color: AppColors.surface,
@@ -42,18 +43,6 @@ class CardTitle extends StatelessWidget {
       );
 }
 
-/// Shared text styles (DRY: no ad-hoc TextStyles in views).
-class AppText {
-  AppText._();
-  static const cardTitle = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.text);
-  static const label = TextStyle(fontSize: 12, color: AppColors.muted);
-  static const body = TextStyle(fontSize: 14, color: AppColors.textSoft, height: 1.45);
-  static const small = TextStyle(fontSize: 13, color: AppColors.muted);
-  static const value = TextStyle(fontSize: 20, fontWeight: FontWeight.w600, fontFeatures: tabular);
-  static const hero = TextStyle(fontSize: 44, fontWeight: FontWeight.w600, letterSpacing: -0.5, fontFeatures: tabular);
-  static const num = TextStyle(fontSize: 14, fontFeatures: tabular);
-}
-
 /// Label + big number tile (Income / Spent / Invested / Kept, KPIs).
 class StatTile extends StatelessWidget {
   final String label;
@@ -71,7 +60,7 @@ class StatTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label, style: AppText.label),
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpace.xs),
             Text(value, style: AppText.value.copyWith(color: valueColor ?? AppColors.text)),
             if (caption != null) ...[
               const SizedBox(height: 2),
@@ -117,35 +106,66 @@ class ThinBar extends StatelessWidget {
       );
 }
 
-/// Colour for a spent/limit ratio: blue normal, amber at ≥95%, red over.
-Color budgetColor(double ratio) =>
-    ratio > 1 ? AppColors.expense : (ratio >= 0.95 ? AppColors.warn : AppColors.bar);
+/// Budget status → bar colour: blue normal, amber at ≥95%, red over.
+extension BudgetStatusStyle on BudgetStatus {
+  Color get color => switch (this) {
+        BudgetStatus.over => AppColors.expense,
+        BudgetStatus.nearLimit => AppColors.warn,
+        BudgetStatus.ok || BudgetStatus.noLimit => AppColors.bar,
+      };
+}
 
 /// "Category      ₹spent / ₹limit" + bar + optional caption. Used on Home and Budgets.
 class ProgressRow extends StatelessWidget {
   final String label;
   final String figures;
   final double ratio;
+  final BudgetStatus status;
   final String? caption;
   final Widget? tag;
   final VoidCallback? onTap;
-  const ProgressRow({super.key, required this.label, required this.figures, required this.ratio, this.caption, this.tag, this.onTap});
+  const ProgressRow({
+    super.key,
+    required this.label,
+    required this.figures,
+    required this.ratio,
+    required this.status,
+    this.caption,
+    this.tag,
+    this.onTap,
+  });
+
+  /// Row for one category budget (Home and Budgets share the same figures and caption).
+  ProgressRow.budget(BudgetLine line, {Key? key, Widget? tag, bool showCaption = true})
+      : this(
+          key: key,
+          label: line.category.name,
+          figures: line.figures,
+          ratio: line.ratio,
+          status: line.status,
+          caption: showCaption ? line.caption : null,
+          tag: tag,
+        );
 
   @override
   Widget build(BuildContext context) {
-    final over = ratio > 1;
+    final over = status == BudgetStatus.over;
     final textColor = over ? AppColors.expense : AppColors.muted;
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(children: [
-          Flexible(child: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis)),
-          if (tag != null) ...[const SizedBox(width: 8), tag!],
-          const Spacer(),
+          Expanded(
+            child: Row(children: [
+              Flexible(child: Text(label, style: AppText.rowLabel, overflow: TextOverflow.ellipsis)),
+              if (tag != null) ...[const SizedBox(width: AppSpace.sm), tag!],
+            ]),
+          ),
+          const SizedBox(width: AppSpace.sm),
           Text(figures, style: AppText.num.copyWith(color: textColor)),
         ]),
         const SizedBox(height: 6),
-        ThinBar(ratio: ratio, color: budgetColor(ratio)),
+        ThinBar(ratio: ratio, color: status.color),
         if (caption != null) ...[
           const SizedBox(height: 5),
           Text(caption!, style: AppText.label.copyWith(color: textColor)),
@@ -171,7 +191,7 @@ class Tag extends StatelessWidget {
         decoration: BoxDecoration(color: color.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(8)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (icon != null) ...[Icon(icon, size: 13, color: color), const SizedBox(width: 4)],
-          Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          Text(text, style: AppText.tag.copyWith(color: color)),
         ]),
       );
 }
@@ -229,8 +249,8 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CircleAvatar(
         radius: size / 2,
-        backgroundColor: const Color(0xFF1E3A8A),
-        child: Text(initials, style: TextStyle(fontSize: size * 0.4, fontWeight: FontWeight.w700, color: const Color(0xFFDBEAFE))),
+        backgroundColor: AppColors.avatarBg,
+        child: Text(initials, style: TextStyle(fontSize: size * 0.4, fontWeight: FontWeight.w700, color: AppColors.avatarText)),
       );
 }
 

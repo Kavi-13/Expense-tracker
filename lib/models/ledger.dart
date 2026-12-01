@@ -1,6 +1,7 @@
 import 'entry.dart';
 
-/// What one person owes you (positive) or you owe them (negative).
+/// What one person owes you and what you owe them. Both are always ≥ 0:
+/// overpaying one side moves the excess to the other side (see [Ledger.from]).
 class PersonBalance {
   final Person person;
   final int owesYou; // receivable still open
@@ -36,6 +37,18 @@ class Ledger {
           default:
             break;
         }
+        // Net overpayments: a repayment beyond what they owed means you now owe
+        // them the excess, and vice versa. Balances never go negative.
+        if (rec < 0) {
+          pay -= rec;
+          rec = 0;
+          since = null;
+        }
+        if (pay < 0) {
+          if (rec <= 0) since = e.day;
+          rec -= pay;
+          pay = 0;
+        }
       }
       out.add(PersonBalance(p, rec, pay, rec > 0 ? since : null));
     }
@@ -43,8 +56,8 @@ class Ledger {
     return Ledger._(out);
   }
 
-  int get totalOwedToYou => balances.fold(0, (a, b) => a + (b.owesYou > 0 ? b.owesYou : 0));
-  int get totalYouOwe => balances.fold(0, (a, b) => a + (b.youOwe > 0 ? b.youOwe : 0));
+  int get totalOwedToYou => balances.fold(0, (a, b) => a + b.owesYou);
+  int get totalYouOwe => balances.fold(0, (a, b) => a + b.youOwe);
   int get peopleOwingYou => balances.where((b) => b.owesYou > 0).length;
   int get peopleYouOwe => balances.where((b) => b.youOwe > 0).length;
   PersonBalance? of(int? personId) =>
