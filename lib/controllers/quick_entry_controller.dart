@@ -1,0 +1,205 @@
+import 'package:flutter/foundation.dart';
+
+import '../core/format.dart';
+import '../models/categories.dart';
+import '../models/entry.dart';
+import 'app_controller.dart';
+
+/// The five collapsible sections of the quick-entry sheet.
+enum EntrySection { expense, income, investment, receivable, payable }
+
+extension EntrySectionX on EntrySection {
+  String get title => const ['Expenses', 'Income', 'Investment', 'Receivable', 'Payable'][index];
+  String get subtitle => const [
+        '',
+        '',
+        'Counts as kept, not spent',
+        'Money you gave, to get back',
+        'Money you borrowed, to pay back',
+      ][index];
+
+  /// The two kinds a row can be; the first is the default. Single-kind sections repeat it.
+  List<EntryKind> get kinds => switch (this) {
+        EntrySection.expense => [EntryKind.expense, EntryKind.expense],
+        EntrySection.income => [EntryKind.income, EntryKind.repayment],
+        EntrySection.investment => [EntryKind.investment, EntryKind.investment],
+        EntrySection.receivable => [EntryKind.lent, EntryKind.lent],
+        EntrySection.payable => [EntryKind.borrowed, EntryKind.paidBack],
+      };
+
+  bool get hasModes => kinds[0] != kinds[1];
+
+  List<String> get categories => switch (this) {
+        EntrySection.expense => Categories.expenseNames,
+        EntrySection.income => Categories.income,
+        EntrySection.investment => Categories.investment,
+        _ => const [],
+      };
+
+  static EntrySection of(EntryKind k) => EntrySection.values.firstWhere((s) => s.kinds.contains(k));
+}
+
+String modeLabel(EntryKind k) => switch (k) {
+      EntryKind.income => 'New income',
+      EntryKind.repayment => 'Repayment',
+      EntryKind.borrowed => 'Borrowed',
+      EntryKind.paidBack => 'Paid back',
+      _ => '',
+    };
+
+/// A person picked in a row: an existing one (id) or a new name to create on save.
+class PersonRef {
+  final int? id;
+  final String name;
+  final String? phone;
+  const PersonRef({this.id, required this.name, this.phone});
+  bool get isNew => id == null;
+}
+
+class DraftRow {
+  EntryKind kind;
+  String? category;
+  PersonRef? person;
+  String amountText;
+  DraftRow({required this.kind, this.category, this.person, this.amountText = ''});
+
+  int? get amount => parsePaise(amountText);
+  bool get isBlank => amountText.trim().isEmpty && person == null;
+
+  /// Null when OK; a short reason otherwise. Blank rows are ignored, not errors.
+  String? get error {
+    if (isBlank) return null;
+    if (amount == null) return 'Enter an amount';
+    if (kind.needsCategory && category == null) return 'Pick a category';
+    if (kind.needsPerson && person == null) return 'Pick a person';
+    return null;
+  }
+}
+
+/// State of the quick-entry sheet for one day.
+class QuickEntryController extends ChangeNotifier {
+  final AppController app;
+  final DateTime day;
+  final Map<EntrySection, List<DraftRow>> rows = {};
+  final Set<EntrySection> expanded = {EntrySection.expense};
+  bool saving = false;
+  bool showErrors = false;
+
+  QuickEntryController(this.app, DateTime day) : day = dateOnly(day) {
+    for (final s in EntrySection.values) {
+      rows[s] = [_newRow(s)];
+    }
+  }
+
+  DraftRow _newRow(EntrySection s) =>
+      DraftRow(kind: s.kinds.first);
+
+  List<Entry> get saved => app.entriesOn(day);
+  bool get isNoSpend => app.isNoSpend(day);
+
+  void toggle(EntrySection s) {
+    expanded.contains(s) ? expanded.remove(s) : expanded.add(s);
+    notifyListeners();
+  }
+
+  void addRow(EntrySection s) {
+    rows[s]!.add(_newRow(s));
+    expanded.add(s);
+    notifyListeners();
+  }
+
+  void removeRow(EntrySection s, int i) {
+    rows[s]!.removeAt(i);
+    if (rows[s]!.isEmpty) rows[s]!.add(_newRow(s));
+    notifyListeners();
+  }
+
+  void setKind(EntrySection s, int i, EntryKind k) {
+    final r = rows[s]![i];
+    r.kind = k;
+    if (!k.needsCategory) r.category = null;
+    if (!k.needsPerson) r.person = null;
+    notifyListeners();
+  }
+
+  void setCategory(EntrySection s, int i, String c) {
+    rows[s]![i].category = c;
+    notifyListeners();
+  }
+
+  void setPerson(EntrySection s, int i, PersonRef p) {
+    rows[s]![i].person = p;
+    notifyListeners();
+  }
+
+  /// Amount typing doesn't rebuild the sheet (keeps the cursor); only totals listen.
+  void setAmount(EntrySection s, int i, String text) {
+    rows[s]![i].amountText = text;
+    notifyListeners();
+  }
+
+  Iterable<DraftRow> _filled(EntrySection s) => rows[s]!.where((r) => !r.isBlank);
+
+  int filledCount(EntrySection s) => _filled(s).length;
+  int sectionTotal(EntrySection s) => _filled(s).fold(0, (a, r) => a + (r.amount ?? 0));
+  int get totalCount => EntrySection.values.fold(0, (a, s) => a + filledCount(s));
+  bool get hasErrors => EntrySection.values.any((s) => rows[s]!.any((r) => r.error != null));
+  bool get canSave => totalCount > 0 && !saving;
+
+  /// Balance a person currently has, for the "Settles Ravi's receivable" hint.
+  int? openReceivable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.owesYou;
+  int? openPayable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.youOwe;
+
+  /// Returns the number of entries saved, or null if validation failed.
+  Future<int?> save() async {
+    if (hasErrors) {
+      showErrors = true;
+      // open sections that have problems so the user sees them
+      for (final s in EntrySection.values) {
+        if (rows[s]!.any((r) => r.error != null)) expanded.add(s);
+      }
+      notifyListeners();
+      return null;
+    }
+    final newPeople = <PersonRef>[];
+    int personIdFor(PersonRef p) {
+      if (!p.isNew) return p.id!;
+      final existing = newPeople.indexWhere((n) => n.name.toLowerCase() == p.name.toLowerCase());
+      if (existing >= 0) return -(existing + 1);
+      newPeople.add(p);
+      return -newPeople.length;
+    }
+
+    final k = dayKey(day);
+    final entries = <Entry>[
+      for (final s in EntrySection.values)
+        for (final r in _filled(s))
+          Entry(
+            kind: r.kind,
+            amountPaise: r.amount!,
+            day: k,
+            category: r.kind.needsCategory ? r.category : null,
+            personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
+          ),
+    ];
+    saving = true;
+    notifyListeners();
+    try {
+      await app.saveEntries(entries, [for (final p in newPeople) Person(name: p.name, phone: p.phone)]);
+    } finally {
+      saving = false;
+    }
+    for (final s in EntrySection.values) {
+      rows[s] = [_newRow(s)];
+    }
+    showErrors = false;
+    notifyListeners();
+    return entries.length;
+  }
+
+  Future<void> markNoSpend() => app.setNoSpend(day, true);
+  Future<void> deleteSaved(int id) async {
+    await app.deleteEntry(id);
+    notifyListeners();
+  }
+}

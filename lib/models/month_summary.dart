@@ -1,0 +1,123 @@
+import '../core/format.dart';
+import 'categories.dart';
+import 'entry.dart';
+
+enum DayState { future, missed, noSpend, logged }
+
+/// Everything the Home, Budgets and Dashboard screens show for one month.
+/// Pure: built from entries, never reads storage.
+class MonthSummary {
+  final DateTime month; // first day
+  final DateTime today;
+  final List<Entry> entries;
+  final Map<String, int> budgets; // category → limit paise
+  final Set<int> noSpendDays; // day keys
+
+  late final int income = _sum(EntryKind.income);
+  late final int spent = _sum(EntryKind.expense);
+  late final int invested = _sum(EntryKind.investment);
+
+  late final Map<String, int> spentByCategory = _groupBy(EntryKind.expense);
+  late final Map<String, int> incomeByCategory = _groupBy(EntryKind.income);
+
+  /// day-of-month → spent that day.
+  late final Map<int, int> dailySpent = () {
+    final m = <int, int>{};
+    for (final e in entries.where((e) => e.kind == EntryKind.expense)) {
+      final d = fromDayKey(e.day).day;
+      m[d] = (m[d] ?? 0) + e.amountPaise;
+    }
+    return m;
+  }();
+
+  late final Set<int> _daysWithEntries = {for (final e in entries) fromDayKey(e.day).day};
+
+  MonthSummary({
+    required DateTime month,
+    required DateTime today,
+    required this.entries,
+    required this.budgets,
+    required this.noSpendDays,
+  })  : month = monthStart(month),
+        today = dateOnly(today);
+
+  int get daysInThisMonth => daysInMonth(month);
+  bool get isCurrentMonth => month.year == today.year && month.month == today.month;
+  bool get isPastMonth => month.isBefore(monthStart(today));
+
+  /// Last day that counts as "should have been logged".
+  int get lastLoggableDay => isCurrentMonth ? today.day : (isPastMonth ? daysInThisMonth : 0);
+
+  DayState dayState(int d) {
+    if (d > lastLoggableDay) return DayState.future;
+    if (noSpendDays.contains(dayKey(DateTime(month.year, month.month, d)))) return DayState.noSpend;
+    if (_daysWithEntries.contains(d)) return DayState.logged;
+    return DayState.missed;
+  }
+
+  List<int> get missedDays => [for (var d = 1; d <= lastLoggableDay; d++) if (dayState(d) == DayState.missed) d];
+  int get loggedDayCount => lastLoggableDay - missedDays.length;
+  List<int> get noSpendDayList => [for (var d = 1; d <= lastLoggableDay; d++) if (dayState(d) == DayState.noSpend) d];
+
+  int get budgetTotal => budgets.values.fold(0, (a, b) => a + b);
+  int get budgetedSpent => budgets.keys.fold(0, (a, c) => a + (spentByCategory[c] ?? 0));
+  int get budgetLeft => budgetTotal - spent;
+
+  /// Days after today in this month (at least 1 so we never divide by zero).
+  int get daysLeft => isCurrentMonth ? (daysInThisMonth - today.day).clamp(1, 31) : 0;
+
+  /// "Safe to spend" per remaining day. Null when there is no budget or the month is over.
+  int? get safePerDay {
+    if (budgetTotal == 0 || !isCurrentMonth) return null;
+    return budgetLeft <= 0 ? 0 : budgetLeft ~/ daysLeft;
+  }
+
+  int get pacePerDay => budgetTotal == 0 ? 0 : budgetTotal ~/ daysInThisMonth;
+
+  double? get keptRatio => income == 0 ? null : (income - spent) / income;
+  double get needsRatio => income == 0 ? 0 : _needSpend(Need.need) / income;
+  double get wantsRatio => income == 0 ? 0 : _needSpend(Need.want) / income;
+
+  int get averagePerLoggedDay {
+    final days = loggedDayCount;
+    return days == 0 ? 0 : spent ~/ days;
+  }
+
+  int _needSpend(Need n) => spentByCategory.entries
+      .where((e) => Categories.needOf(e.key) == n)
+      .fold(0, (a, e) => a + e.value);
+
+  int _sum(EntryKind k) => entries.where((e) => e.kind == k).fold(0, (a, e) => a + e.amountPaise);
+
+  Map<String, int> _groupBy(EntryKind k) {
+    final m = <String, int>{};
+    for (final e in entries.where((e) => e.kind == k)) {
+      final c = e.category ?? 'Other';
+      m[c] = (m[c] ?? 0) + e.amountPaise;
+    }
+    return Map.fromEntries(m.entries.toList()..sort((a, b) => b.value.compareTo(a.value)));
+  }
+}
+
+/// Income and spending of one month, for trend charts.
+class MonthTotal {
+  final DateTime month;
+  final int income;
+  final int spent;
+  final int invested;
+  const MonthTotal(this.month, this.income, this.spent, this.invested);
+
+  static List<MonthTotal> lastMonths(List<Entry> entries, DateTime endMonth, int count) {
+    return [
+      for (var i = count - 1; i >= 0; i--)
+        () {
+          final m = addMonths(monthStart(endMonth), -i);
+          final from = dayKey(m), to = dayKey(DateTime(m.year, m.month, daysInMonth(m)));
+          int sum(EntryKind k) => entries
+              .where((e) => e.kind == k && e.day >= from && e.day <= to)
+              .fold(0, (a, e) => a + e.amountPaise);
+          return MonthTotal(m, sum(EntryKind.income), sum(EntryKind.expense), sum(EntryKind.investment));
+        }(),
+    ];
+  }
+}
