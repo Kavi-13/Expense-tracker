@@ -217,11 +217,155 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
       expect(cats.firstWhere((c) => c.name == 'Gym').archived, isFalse);
     });
 
+    test('addCategory defaults to an expense category with no liquidity', () async {
+      final c = await repo.addCategory('Outing', Need.want);
+      expect((c.type, c.liquidity, c.isObligation), (MasterType.expense, null, false));
+      final read = (await repo.categories()).single;
+      expect((read.type, read.liquidity), (MasterType.expense, null));
+    });
+
     test('updating an unknown id throws StateError', () async {
       await expectLater(
         repo.updateCategory(const BudgetCategory(id: 999, name: 'X', kind: Need.want)),
         throwsA(isA<StateError>()),
       );
+    });
+  });
+
+  group('typed master data', () {
+    Future<List<BudgetCategory>> ofType(MasterType t) async =>
+        (await repo.categories()).where((c) => c.type == t).toList();
+
+    test('the same name is allowed in different types', () async {
+      final ex = await repo.addCategory('Family', Need.need);
+      final inc = await repo.addCategory('family', Need.want, type: MasterType.income);
+      final inv = await repo.addCategory('FAMILY', Need.want, type: MasterType.investment, liquidity: Liquidity.locked);
+      expect({ex.id, inc.id, inv.id}.length, 3);
+      expect((inc.type, inc.name), (MasterType.income, 'family'));
+      final all = await repo.categories();
+      expect(all.length, 3);
+      expect(all.map((c) => c.type).toSet(), MasterType.values.toSet());
+      expect((await ofType(MasterType.expense)).single.kind, Need.need);
+      expect((await ofType(MasterType.investment)).single.liquidity, Liquidity.locked);
+    });
+
+    test('a duplicate within a type (any case) throws with that type and adds nothing', () async {
+      await repo.addCategory('Salary', Need.want, type: MasterType.income);
+      await repo.addCategory('Stocks', Need.want, type: MasterType.investment, liquidity: Liquidity.growth);
+      await repo.addCategory('Rent', Need.need);
+      await expectLater(
+          repo.addCategory('SALARY', Need.want, type: MasterType.income),
+          throwsA(isA<DuplicateCategoryError>()
+              .having((x) => x.type, 'type', MasterType.income)
+              .having((x) => x.name, 'name', 'SALARY')));
+      await expectLater(repo.addCategory('stocks', Need.want, type: MasterType.investment),
+          throwsA(isA<DuplicateCategoryError>().having((x) => x.type, 'type', MasterType.investment)));
+      await expectLater(repo.addCategory('rent', Need.want),
+          throwsA(isA<DuplicateCategoryError>().having((x) => x.type, 'type', MasterType.expense)));
+      expect((await repo.categories()).length, 3);
+      expect(const DuplicateCategoryError('Salary', MasterType.income).toString(),
+          'An income source called "Salary" already exists');
+    });
+
+    test('renaming an income source renames income entries only; budgets untouched', () async {
+      await repo.addCategory('Family', Need.need); // expense with the same text
+      final src = await repo.addCategory('Family', Need.want, type: MasterType.income);
+      await repo.saveEntries([
+        inc(5000, n(1), 'Family'),
+        inc(3000, DateTime(2026, 10, 1), 'Family'),
+        exp(200, n(4), 'Family'),
+        inv(100, n(4), 'Family'),
+        inc(900, n(2), 'Salary'),
+      ]);
+      await repo.setBudget(novK, 'Family', rs(1000));
+
+      await repo.updateCategory(src.copyWith(name: 'Parents'));
+
+      final all = await repo.entriesBetween(0, 1 << 30);
+      List<String?> cats(EntryKind k) => [for (final x in all.where((x) => x.kind == k)) x.category]..sort();
+      expect(cats(EntryKind.income), ['Parents', 'Parents', 'Salary']);
+      expect(cats(EntryKind.expense), ['Family']);
+      expect(cats(EntryKind.investment), ['Family']);
+      expect(await repo.budgets(novK), {'Family': rs(1000)});
+      expect((await ofType(MasterType.expense)).single.name, 'Family');
+      final renamed = (await ofType(MasterType.income)).single;
+      expect((renamed.id, renamed.name, renamed.type), (src.id, 'Parents', MasterType.income));
+    });
+
+    test('renaming an investment type renames investment entries only and keeps liquidity', () async {
+      final t = await repo.addCategory('Stocks', Need.want, type: MasterType.investment, liquidity: Liquidity.growth);
+      await repo.addCategory('Stocks', Need.want); // expense
+      await repo.saveEntries([inv(700, n(2), 'Stocks'), exp(50, n(2), 'Stocks')]);
+      await repo.setBudget(novK, 'Stocks', rs(100));
+      await repo.updateCategory(t.copyWith(name: 'Equity'));
+      final all = await repo.entriesBetween(0, 1 << 30);
+      expect(all.firstWhere((x) => x.kind == EntryKind.investment).category, 'Equity');
+      expect(all.firstWhere((x) => x.kind == EntryKind.expense).category, 'Stocks');
+      expect(await repo.budgets(novK), {'Stocks': rs(100)});
+      expect((await ofType(MasterType.investment)).single.liquidity, Liquidity.growth);
+    });
+
+    test('renaming an expense category leaves income/investment entries with that text', () async {
+      final c = await repo.addCategory('Gold', Need.want);
+      await repo.saveEntries([exp(10, n(1), 'Gold'), inv(20, n(1), 'Gold'), inc(30, n(1), 'Gold')]);
+      await repo.updateCategory(c.copyWith(name: 'Jewellery'));
+      final all = await repo.entriesBetween(0, 1 << 30);
+      expect({for (final x in all) x.kind: x.category},
+          {EntryKind.expense: 'Jewellery', EntryKind.investment: 'Gold', EntryKind.income: 'Gold'});
+    });
+
+    test('a rename clash is checked within the type only', () async {
+      await repo.addCategory('AU', Need.want); // expense
+      final a = await repo.addCategory('Salary', Need.want, type: MasterType.income);
+      await repo.addCategory('Bonus', Need.want, type: MasterType.income);
+      await repo.updateCategory(a.copyWith(name: 'au')); // no clash: other type
+      expect((await ofType(MasterType.income)).map((c) => c.name), ['au', 'Bonus']);
+      final au = (await ofType(MasterType.income)).firstWhere((c) => c.name == 'au');
+      await expectLater(repo.updateCategory(au.copyWith(name: 'BONUS')),
+          throwsA(isA<DuplicateCategoryError>().having((x) => x.type, 'type', MasterType.income)));
+      expect((await ofType(MasterType.income)).map((c) => c.name), ['au', 'Bonus']);
+    });
+
+    test('investment liquidity round-trips and can be changed', () async {
+      for (final l in Liquidity.values) {
+        await repo.addCategory('T ${l.name}', Need.want, type: MasterType.investment, liquidity: l);
+      }
+      await repo.addCategory('No class', Need.want, type: MasterType.investment);
+      final read = {for (final c in await ofType(MasterType.investment)) c.name: c.liquidity};
+      expect(read, {'No class': null, 'T growth': Liquidity.growth, 'T liquid': Liquidity.liquid, 'T locked': Liquidity.locked});
+      final sip = await repo.addCategory('Mutual fund SIP', Need.want, type: MasterType.investment, liquidity: Liquidity.growth);
+      await repo.updateCategory(sip.copyWith(liquidity: Liquidity.liquid));
+      final after = (await ofType(MasterType.investment)).firstWhere((c) => c.id == sip.id);
+      expect((after.name, after.liquidity, after.type), ('Mutual fund SIP', Liquidity.liquid, MasterType.investment));
+    });
+
+    test('updateCategory cannot change the type', () async {
+      final src = await repo.addCategory('AU', Need.want, type: MasterType.income);
+      await repo.saveEntries([inc(100, n(1), 'AU'), exp(5, n(1), 'AU')]);
+      await repo.updateCategory(BudgetCategory(id: src.id, type: MasterType.expense, name: 'AU job', kind: Need.need));
+      final c = (await repo.categories()).single;
+      expect((c.id, c.type, c.name), (src.id, MasterType.income, 'AU job'));
+      final all = await repo.entriesBetween(0, 1 << 30);
+      expect(all.firstWhere((x) => x.kind == EntryKind.income).category, 'AU job', reason: 'cascade follows the stored type');
+      expect(all.firstWhere((x) => x.kind == EntryKind.expense).category, 'AU');
+    });
+
+    test('a clash while trying to change the type reports the stored type', () async {
+      final src = await repo.addCategory('AU', Need.want, type: MasterType.income);
+      await repo.addCategory('Bonus', Need.want, type: MasterType.income);
+      await expectLater(
+          repo.updateCategory(BudgetCategory(id: src.id, type: MasterType.expense, name: 'bonus')),
+          throwsA(isA<DuplicateCategoryError>().having((x) => x.type, 'type', MasterType.income)));
+      expect((await ofType(MasterType.expense)), isEmpty);
+    });
+
+    test('archiving an income source keeps it listed and its entries', () async {
+      final s = await repo.addCategory('Old job', Need.want, type: MasterType.income);
+      await repo.saveEntries([inc(100, n(1), 'Old job')]);
+      await repo.updateCategory(s.copyWith(archived: true));
+      final c = (await repo.categories()).single;
+      expect((c.archived, c.type), (true, MasterType.income));
+      expect((await repo.entriesBetween(0, 1 << 30)).single.category, 'Old job');
     });
   });
 

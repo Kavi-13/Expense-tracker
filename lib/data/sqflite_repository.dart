@@ -100,6 +100,11 @@ class SqfliteRepository implements BudgetRepository {
               conflictAlgorithm: ConflictAlgorithm.ignore,
             );
           }
+          // "salary" and "Salary" → one record; point every entry at its spelling so it stays linked.
+          await txn.execute(
+              'UPDATE entries SET category = (SELECT c.name FROM categories c WHERE c.type = ? AND c.name = category COLLATE NOCASE) '
+              'WHERE kind = ? AND category IS NOT NULL AND category NOT IN (SELECT name FROM categories WHERE type = ?)',
+              [type.name, kind, type.name]);
         }
       });
 
@@ -203,12 +208,13 @@ class SqfliteRepository implements BudgetRepository {
 
   @override
   Future<void> updateCategory(BudgetCategory c) async {
+    var type = c.type; // replaced by the stored type below (it is fixed at creation)
     try {
       await _db.transaction((txn) async {
         final old = (await txn.query('categories', where: 'id = ?', whereArgs: [c.id])).firstOrNull;
         if (old == null) throw StateError('No category with id ${c.id}');
         final oldName = old['name'] as String;
-        final type = MasterType.values.byName(old['type'] as String? ?? 'expense');
+        type = MasterType.values.byName(old['type'] as String? ?? 'expense');
         // the type is fixed at creation
         await txn.update('categories', (c.toMap()..remove('id'))..['type'] = type.name,
             where: 'id = ?', whereArgs: [c.id]);
@@ -221,7 +227,7 @@ class SqfliteRepository implements BudgetRepository {
         }
       });
     } on DatabaseException catch (e) {
-      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(c.name, c.type);
+      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(c.name, type);
       rethrow;
     }
   }

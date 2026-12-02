@@ -6,61 +6,63 @@ import '../../core/theme.dart';
 import '../../models/categories.dart';
 import 'common.dart';
 
-/// Create or edit one expense category (name + Need/Want; edit also archives).
-/// Shared by Budgets and the quick-entry sheet.
+/// Quick-create / edit form for one master record (Frappe "quick entry"): an expense
+/// category, income source or investment type. Shared by link fields and Budgets.
 ///
-/// Pass a saved [category] (with an id) to edit it. Otherwise a new category is
-/// created, prefilled with [initialName] / [initialKind], via [onCreate] (defaults
-/// to [AppController.addCategory]; quick entry passes one that also selects it).
-/// Returns true when something was saved.
-Future<bool> showCategoryEditor(
+/// Pass a saved [record] (with an id) to edit it; [type] then comes from the record.
+/// Otherwise a new record of [type] is created, prefilled with [initialName] /
+/// [initialKind]. Returns the saved record (null when cancelled).
+Future<BudgetCategory?> showMasterEditor(
   BuildContext context, {
-  BudgetCategory? category,
+  MasterType type = MasterType.expense,
+  BudgetCategory? record,
   String initialName = '',
   Need initialKind = Need.need,
-  Future<void> Function(String name, Need kind)? onCreate,
-}) async {
+}) {
   final app = context.read<AppController>();
-  final editing = category?.id != null ? category : null;
-  final saved = await showDialog<bool>(
+  final editing = record?.id != null ? record : null;
+  return showDialog<BudgetCategory>(
     context: context,
-    builder: (_) => _CategoryEditorDialog(
+    builder: (_) => _MasterEditorDialog(
+      app: app,
+      type: editing?.type ?? record?.type ?? type,
       existing: editing,
-      initialName: editing?.name ?? initialName,
-      initialKind: editing?.kind ?? initialKind,
-      create: onCreate ?? (name, kind) => app.addCategory(name, kind),
-      update: app.updateCategory,
+      initialName: editing?.name ?? (initialName.isEmpty ? record?.name ?? '' : initialName),
+      initialKind: editing?.kind ?? record?.kind ?? initialKind,
     ),
   );
-  return saved == true;
 }
 
-class _CategoryEditorDialog extends StatefulWidget {
+class _MasterEditorDialog extends StatefulWidget {
+  final AppController app;
+  final MasterType type;
   final BudgetCategory? existing;
   final String initialName;
   final Need initialKind;
-  final Future<void> Function(String name, Need kind) create;
-  final Future<void> Function(BudgetCategory c) update;
-  const _CategoryEditorDialog({
+  const _MasterEditorDialog({
+    required this.app,
+    required this.type,
     required this.existing,
     required this.initialName,
     required this.initialKind,
-    required this.create,
-    required this.update,
   });
 
   @override
-  State<_CategoryEditorDialog> createState() => _CategoryEditorDialogState();
+  State<_MasterEditorDialog> createState() => _MasterEditorDialogState();
 }
 
-class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
+class _MasterEditorDialogState extends State<_MasterEditorDialog> {
   late final _name = TextEditingController(text: widget.initialName);
   late Need _kind = widget.initialKind;
+  late bool _obligation = widget.existing?.isObligation ?? false;
+  late Liquidity _liquidity = widget.existing?.liquidity ?? Categories.liquidityOf(widget.initialName);
+  bool _liquidityTouched = false;
   bool _touched = false;
   bool _busy = false;
   String? _serverError;
 
   BudgetCategory? get _existing => widget.existing;
+  MasterType get _type => widget.type;
 
   @override
   void dispose() {
@@ -74,14 +76,14 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
     return _name.text.trim().isEmpty ? 'Enter a name' : 'Keep it to ${Categories.maxNameLength} characters';
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  Future<void> _run(Future<BudgetCategory> Function() action) async {
     setState(() {
       _busy = true;
       _serverError = null;
     });
     try {
-      await action();
-      if (mounted) Navigator.pop(context, true);
+      final saved = await action();
+      if (mounted) Navigator.pop(context, saved);
     } on DuplicateCategoryError catch (e) {
       if (mounted) setState(() => _serverError = e.toString());
     } on ArgumentError catch (e) {
@@ -93,24 +95,92 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
     }
   }
 
+  Future<BudgetCategory> _update(BudgetCategory c) async {
+    await widget.app.updateCategory(c);
+    return c.copyWith(name: Categories.cleanName(c.name));
+  }
+
+  Future<BudgetCategory> _create() async {
+    final app = widget.app;
+    final liq = _type == MasterType.investment ? _liquidity : null;
+    final c = await app.addCategory(_name.text, _kind, type: _type, liquidity: liq);
+    return _obligation ? _update(c.copyWith(isObligation: true)) : c;
+  }
+
   void _save() {
     setState(() => _touched = true);
     if (_localError != null) return;
     final e = _existing;
-    _run(() => e == null ? widget.create(_name.text, _kind) : widget.update(e.copyWith(name: _name.text, kind: _kind)));
+    _run(() => e == null
+        ? _create()
+        : _update(e.copyWith(
+            name: _name.text,
+            kind: _kind,
+            isObligation: _obligation,
+            liquidity: _type == MasterType.investment ? _liquidity : null,
+          )));
   }
 
   void _toggleArchive() {
     final e = _existing!;
-    _run(() => widget.update(e.copyWith(archived: !e.archived)));
+    _run(() => _update(e.copyWith(archived: !e.archived)));
   }
+
+  String get _example => switch (_type) {
+        MasterType.expense => 'e.g. Food & groceries',
+        MasterType.income => 'e.g. Salary',
+        MasterType.investment => 'e.g. Mutual fund SIP',
+      };
+
+  List<Widget> get _typeFields => switch (_type) {
+        MasterType.expense => [
+            Text('Counts as', style: AppText.label),
+            const SizedBox(height: AppSpace.xs),
+            SegmentedButton<Need>(
+              segments: [for (final n in Need.values) ButtonSegment(value: n, label: Text(n.label))],
+              selected: {_kind},
+              onSelectionChanged: _busy ? null : (v) => setState(() => _kind = v.first),
+              style: segmentedStyle,
+            ),
+            const SizedBox(height: AppSpace.xs),
+            Text(_kind.hint, style: AppText.label),
+            const SizedBox(height: AppSpace.sm),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _obligation,
+              onChanged: _busy ? null : (v) => setState(() => _obligation = v),
+              title: Text(ObligationStyle.label, style: AppText.rowLabel.copyWith(color: AppColors.text)),
+              subtitle: Text(ObligationStyle.hint, style: AppText.label),
+            ),
+          ],
+        MasterType.income => const [],
+        MasterType.investment => [
+            Text('Liquidity', style: AppText.label),
+            const SizedBox(height: AppSpace.xs),
+            SegmentedButton<Liquidity>(
+              segments: [for (final l in Liquidity.values) ButtonSegment(value: l, label: Text(l.label))],
+              selected: {_liquidity},
+              showSelectedIcon: false,
+              onSelectionChanged: _busy
+                  ? null
+                  : (v) => setState(() {
+                        _liquidity = v.first;
+                        _liquidityTouched = true;
+                      }),
+              style: segmentedStyle,
+            ),
+            const SizedBox(height: AppSpace.xs),
+            Text(_liquidity.hint, style: AppText.label),
+          ],
+      };
 
   @override
   Widget build(BuildContext context) {
     final e = _existing;
     final error = _serverError ?? (_touched ? _localError : null);
+    final label = _type.label.toLowerCase();
     return AlertDialog(
-      title: Text(e == null ? 'New category' : 'Edit category'),
+      title: Text(e == null ? 'New $label' : 'Edit $label'),
       content: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(
@@ -120,33 +190,26 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.done,
             enabled: !_busy,
-            decoration: InputDecoration(labelText: 'Name', hintText: 'e.g. Food & groceries', errorText: error),
+            decoration: InputDecoration(labelText: 'Name', hintText: _example, errorText: error),
             onChanged: (_) => setState(() {
               _touched = true;
               _serverError = null;
+              // A new investment type follows the suggested default until the user picks one.
+              if (_type == MasterType.investment && e == null && !_liquidityTouched) {
+                _liquidity = Categories.liquidityOf(Categories.cleanName(_name.text));
+              }
             }),
             onSubmitted: (_) => _save(),
           ),
           const SizedBox(height: AppSpace.sm),
-          Text('Counts as', style: AppText.label),
-          const SizedBox(height: AppSpace.xs),
-          SegmentedButton<Need>(
-            segments: [for (final n in Need.values) ButtonSegment(value: n, label: Text(n.label))],
-            selected: {_kind},
-            onSelectionChanged: _busy ? null : (v) => setState(() => _kind = v.first),
-            style: segmentedStyle,
-          ),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            _kind == Need.need ? 'Needs: things you must pay for (rent, groceries, bills).' : 'Wants: nice to have (outings, shopping).',
-            style: AppText.label,
-          ),
+          ..._typeFields,
           if (e != null) ...[
             const SizedBox(height: AppSpace.md),
             Text(
               e.archived
                   ? 'Archived: hidden from pickers. Unarchive to use it again.'
-                  : 'Renaming keeps past entries and limits. Archive hides it from pickers; history stays.',
+                  : 'Renaming keeps past entries${_type == MasterType.expense ? ' and limits' : ''}. '
+                      'Archive hides it from pickers; history stays.',
               style: AppText.label,
             ),
             Align(
@@ -161,7 +224,7 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
         ]),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
         TextButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving…' : (e == null ? 'Create' : 'Save'))),
       ],
     );

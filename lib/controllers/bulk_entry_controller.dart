@@ -76,8 +76,9 @@ class BulkEntryController extends ChangeNotifier {
   /// Saves the split (replacing [sameBatches]). Returns the number of entries, or null if invalid.
   Future<int?> save() async {
     if (!canSave) return null;
-    await app.ensureMaster(kind == EntryKind.income ? MasterType.income : MasterType.expense, category);
+    final master = await app.ensureMaster(kind == EntryKind.income ? MasterType.income : MasterType.expense, category);
     if (_disposed) return null;
+    category = master.name; // link to the record's spelling ("salary" vs "Salary")
     final entries = BulkSplit.entries(
       totalPaise: amount!,
       month: month,

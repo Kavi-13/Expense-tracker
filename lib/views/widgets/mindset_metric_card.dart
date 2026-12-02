@@ -32,14 +32,19 @@ class _MindsetMetricCardState extends State<MindsetMetricCard> {
       child: AppCard(
         onTap: () => setState(() => _open = !_open),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-            Text(m.code, style: AppText.label.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(child: Text(m.label, style: AppText.cardTitle)),
-            if (r.keyValue.isNotEmpty) ...[
-              const SizedBox(width: AppSpace.sm),
-              Text(r.keyValue, style: AppText.num.copyWith(fontWeight: FontWeight.w600, color: AppColors.text)),
-            ],
+          Row(children: [
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                Text(m.code, style: AppText.label.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(child: Text(m.label, style: AppText.cardTitle)),
+                if (r.keyValue.isNotEmpty) ...[
+                  const SizedBox(width: AppSpace.sm),
+                  Text(r.keyValue, style: AppText.num.copyWith(fontWeight: FontWeight.w600, color: AppColors.text)),
+                ],
+              ]),
+            ),
+            const SizedBox(width: AppSpace.xs),
             Icon(_open ? Icons.expand_less : Icons.expand_more, size: 20, color: AppColors.muted),
           ]),
           const SizedBox(height: AppSpace.sm),

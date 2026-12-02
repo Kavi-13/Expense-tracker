@@ -184,6 +184,31 @@ class QuickEntryController extends ChangeNotifier {
           if (sectionTotal(s) > 0) '${_shortLabels[s.index]} ${inr(sectionTotal(s))}',
       ].join(' · ');
 
+  /// "Saved: Out ₹300 · In ₹0" — what is already saved on this day (Out and In always,
+  /// other sections when non-zero). Empty when nothing is saved.
+  String get savedSummary {
+    final list = saved;
+    if (list.isEmpty) return '';
+    final totals = <EntrySection, int>{};
+    for (final e in list) {
+      final s = EntrySectionX.of(e.kind);
+      totals[s] = (totals[s] ?? 0) + e.amountPaise;
+    }
+    return 'Saved: ${[
+      for (final s in EntrySection.values)
+        if (s.index < 2 || (totals[s] ?? 0) > 0) '${_shortLabels[s.index]} ${inr(totals[s] ?? 0)}',
+    ].join(' · ')}';
+  }
+
+  /// "Adding: Out ₹610" — the unsaved rows. Empty when nothing is filled in.
+  String get draftSummary => headerSummary.isEmpty ? '' : 'Adding: $headerSummary';
+
+  /// Header lines under the date; "Nothing added yet" only when nothing is saved or drafted.
+  List<String> get headerLines {
+    final lines = [savedSummary, draftSummary].where((l) => l.isNotEmpty).toList();
+    return lines.isEmpty ? const ['Nothing added yet'] : lines;
+  }
+
   /// Open balance before → after this row, for repayment / paid-back rows of an
   /// existing person. Null when there is nothing to settle.
   ({String firstName, int before, int after, bool receivable})? settlement(DraftRow r) {

@@ -32,7 +32,8 @@ void main() {
     test('defaults: income, Salary, whole month of the viewed month', () {
       expect(b.kind, EntryKind.income);
       expect(b.category, 'Salary');
-      expect(b.categories, Categories.income);
+      expect(b.categories, ['Salary'], reason: 'no income sources yet: only the default is offered');
+      expect(app.mastersOf(MasterType.income), isEmpty, reason: 'offering Salary does not create it');
       expect(b.range, SplitRange.wholeMonth);
       expect(b.month, DateTime(2026, 11));
       expect(b.daysInThisMonth, 30);
@@ -89,6 +90,18 @@ void main() {
       expect(b.dayCount, 1);
       b.setRange(SplitRange.wholeMonth);
       expect((b.firstDay, b.dayCount), (1, 30), reason: 'whole month ignores fromDay');
+    });
+
+    test('categories are the active income sources; Salary prepended only when missing', () async {
+      await app.addCategory('AU', Need.want, type: MasterType.income);
+      final old = await app.addCategory('Old job', Need.want, type: MasterType.income);
+      await app.updateCategory(old.copyWith(archived: true));
+      await app.addCategory('Zomato', Need.want); // expense category: not an income source
+      expect(b.categories, ['Salary', 'AU']);
+      await app.addCategory('Salary', Need.want, type: MasterType.income);
+      expect(b.categories, ['AU', 'Salary'], reason: 'an existing Salary is not listed twice');
+      b.setCategory('AU');
+      expect(b.categories, ['AU', 'Salary']);
     });
 
     test('notifies listeners on changes', () {
@@ -148,6 +161,46 @@ void main() {
       expect(app.summary.income, rs(35000));
       expect((await bulk()).length, 60);
       expect(app.summary.incomeByCategory, {'Salary': rs(20000), 'AU': rs(15000)});
+      expect(app.activeMasterNames(MasterType.income), ['AU', 'Salary'], reason: 'both sources created once');
+    });
+
+    test('save creates the Salary income source when missing, and never twice', () async {
+      expect(app.masterNamed(MasterType.income, 'Salary'), isNull);
+      b.setAmount('28350');
+      await b.save();
+      final salary = app.masterNamed(MasterType.income, 'Salary');
+      expect(salary, isNotNull);
+      expect(salary!.type, MasterType.income);
+      expect(app.categoryNamed('Salary'), isNull, reason: 'not an expense category');
+      b.setAmount('30000');
+      await b.save();
+      await app.changeMonth(-1);
+      b.setAmount('31000');
+      await b.save();
+      final incomeRecords = (await repo.categories()).where((c) => c.type == MasterType.income).toList();
+      expect(incomeRecords.map((c) => c.name), ['Salary']);
+      expect(incomeRecords.single.id, salary.id);
+    });
+
+    test('save reuses an existing source of another case (no duplicate error)', () async {
+      await app.addCategory('salary', Need.want, type: MasterType.income);
+      b.setAmount('28350');
+      expect(await b.save(), 30);
+      expect((await repo.categories()).where((c) => c.type == MasterType.income).length, 1);
+      expect((await bulk()).every((x) => x.category == 'salary'), isTrue,
+          reason: 'entries link to the record, so a rename of it carries them along');
+      expect(b.category, 'salary');
+      b.setAmount('30000');
+      await b.save();
+      expect((await bulk()).length, 30, reason: 'replaces the same batch');
+    });
+
+    test('an expense category called Salary does not count as the income source', () async {
+      await app.addCategory('Salary', Need.want);
+      b.setAmount('28350');
+      await b.save();
+      final all = await repo.categories();
+      expect(all.where((c) => c.name == 'Salary').map((c) => c.type).toSet(), {MasterType.expense, MasterType.income});
     });
 
     test('fromDay 15 → 16 days', () async {

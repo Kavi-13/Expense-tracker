@@ -218,6 +218,26 @@ extension NeedStyle on Need {
   String get label => this == Need.need ? 'Need' : 'Want';
   Color get color => this == Need.need ? AppColors.accent : AppColors.warn;
   Tag get tag => Tag(label, color: color);
+  String get hint => this == Need.need
+      ? 'Needs: things you must pay for (rent, groceries, bills).'
+      : 'Wants: nice to have (outings, shopping).';
+}
+
+/// The EMI / loan flag on an expense category ([BudgetCategory.isObligation]).
+abstract final class ObligationStyle {
+  static const label = 'EMI / loan repayment';
+  static const hint = 'Counts toward your loan-to-income check';
+  static Tag get tag => Tag('EMI', color: AppColors.receivable);
+}
+
+/// Investment liquidity → label and a one-line explanation (one mapping for the whole app).
+extension LiquidityStyle on Liquidity {
+  String get label => const ['Liquid', 'Growth', 'Locked'][index];
+  String get hint => const [
+        'Safe and at hand in an emergency (savings, FD, emergency fund).',
+        'Can be sold any time, but the value goes up and down (stocks, funds, gold).',
+        'Locked in for years (PPF, NPS).',
+      ][index];
 }
 
 /// Shown next to a category that is archived (hidden from pickers).
@@ -309,7 +329,7 @@ class ScreenList extends StatelessWidget {
 }
 
 /// Shared look for two-option SegmentedButtons (row mode, Need/Want), 44px tall.
-final segmentedStyle = SegmentedButton.styleFrom(
+ButtonStyle get segmentedStyle => SegmentedButton.styleFrom(
   minimumSize: const Size(44, 44),
   selectedBackgroundColor: AppColors.selected,
   selectedForegroundColor: AppColors.text,

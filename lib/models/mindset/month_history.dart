@@ -154,9 +154,45 @@ class MindsetHistory {
   /// The month still in progress, or null when [asOf] is a month's last day.
   MonthSummary? get current => isComplete(months.last) ? null : months.last;
 
-  /// Spec §2.2: complete, ≥ 60% of days logged (entry or "no spend"), and income > 0.
+  final Map<DateTime, Set<int>> _loggedCache = {};
+
+  /// Spec §2.2: a logged day has a non-bulk EXPENSE entry or a "no spend" mark.
+  /// (Stricter than the Home calendar, where any manual entry clears the red day:
+  /// a day with only income or an investment says nothing about spending.)
+  Set<int> loggedDaysOf(MonthSummary m) => _loggedCache.putIfAbsent(m.month, () {
+        final spendDays = {
+          for (final e in m.entries)
+            if (e.kind == EntryKind.expense && !e.isBulk) fromDayKey(e.day).day,
+        };
+        return {
+          for (var d = 1; d <= m.lastLoggableDay; d++)
+            if (spendDays.contains(d) || m.dayState(d) == DayState.noSpend) d,
+        };
+      });
+
+  /// Spec §2.2: complete, ≥ 60% of days logged (expense or "no spend"), and income > 0.
   bool isUsable(MonthSummary m) =>
-      isComplete(m) && m.loggedDayCount * 5 >= m.daysInThisMonth * 3 && m.income > 0;
+      isComplete(m) && loggedDaysOf(m).length * 5 >= m.daysInThisMonth * 3 && m.income > 0;
+
+  /// Spec A4: the month's spend without tail-event days — a single day ≥ 10% of the
+  /// month's income and ≥ 3× its median logged day, mostly Need spend (≥ 50%).
+  /// One-off shocks (a hospital bill) are not lifestyle.
+  int spentWithoutTailEvents(MonthSummary m) {
+    final days = loggedDaysOf(m);
+    if (days.isEmpty || m.income <= 0) return m.spent;
+    final perDay = <int, int>{}, needPerDay = <int, int>{};
+    for (final e in m.entries.where((e) => e.kind == EntryKind.expense && !e.isBulk)) {
+      final d = fromDayKey(e.day).day;
+      perDay[d] = (perDay[d] ?? 0) + e.amountPaise;
+      if ((categoryKinds[e.category] ?? Need.want) == Need.need) needPerDay[d] = (needPerDay[d] ?? 0) + e.amountPaise;
+    }
+    final median = Stats.median([for (final d in days) (perDay[d] ?? 0).toDouble()]);
+    var tails = 0;
+    perDay.forEach((d, v) {
+      if (v * 10 >= m.income && v >= 3 * median && (needPerDay[d] ?? 0) * 2 >= v) tails += v;
+    });
+    return m.spent - tails;
+  }
 
   late final List<MonthSummary> _usable = months.where(isUsable).toList();
 
@@ -219,8 +255,7 @@ class MindsetHistory {
       final date = fromDayKey(k);
       final m = byMonth[monthKey(date)];
       if (m == null) continue;
-      final state = m.dayState(date.day);
-      if (state != DayState.logged && state != DayState.noSpend) continue;
+      if (!loggedDaysOf(m).contains(date.day)) continue; // spec §2.2 logged day
       var total = 0, want = 0;
       final byCat = <String, int>{};
       for (final e in perDay[k] ?? const <Entry>[]) {

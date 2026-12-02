@@ -8,6 +8,8 @@ import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:budget_tracker/models/insights.dart';
+import 'package:budget_tracker/models/ledger.dart';
+import 'package:budget_tracker/models/mindset/month_history.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fixtures.dart';
@@ -279,6 +281,114 @@ void main() {
     });
   });
 
+  group('AppController master data', () {
+    test('masters hold every type; categories is expense only', () async {
+      final app = await loaded();
+      await app.addCategory('Family', Need.need);
+      await app.addCategory('Family', Need.want, type: MasterType.income);
+      await app.addCategory('Stocks', Need.want, type: MasterType.investment);
+      expect(app.masters.length, 3);
+      expect(app.categories.map((c) => (c.name, c.type)), [('Family', MasterType.expense)]);
+      expect(app.mastersOf(MasterType.income).single.name, 'Family');
+      expect(app.masterNamed(MasterType.investment, 'stocks')!.name, 'Stocks');
+      expect(app.masterNamed(MasterType.income, 'Stocks'), isNull);
+      expect(app.categoryNamed('Family')!.type, MasterType.expense);
+    });
+
+    test('addCategory: investment types get the default liquidity; others get none', () async {
+      final app = await loaded();
+      final ppf = await app.addCategory('PPF', Need.want, type: MasterType.investment);
+      final ef = await app.addCategory('Emergency fund', Need.want, type: MasterType.investment);
+      final crypto = await app.addCategory('Crypto', Need.want, type: MasterType.investment);
+      final fd = await app.addCategory('FD / RD', Need.want, type: MasterType.investment, liquidity: Liquidity.locked);
+      expect(ppf.liquidity, Liquidity.locked);
+      expect(ef.liquidity, Liquidity.liquid);
+      expect(crypto.liquidity, Liquidity.growth, reason: 'unknown names count as growth');
+      expect(fd.liquidity, Liquidity.locked, reason: 'explicit value wins over the default');
+      final inc = await app.addCategory('Salary', Need.want, type: MasterType.income, liquidity: Liquidity.liquid);
+      final ex = await app.addCategory('Rent', Need.need, liquidity: Liquidity.liquid);
+      expect((inc.liquidity, ex.liquidity), (null, null), reason: 'liquidity is for investment types only');
+      expect(app.masterNamed(MasterType.investment, 'PPF')!.liquidity, Liquidity.locked, reason: 'stored');
+    });
+
+    test('ensureMaster creates once, then returns the same record (any case)', () async {
+      final repo = MemoryRepository();
+      final app = await loaded(repo);
+      final a = await app.ensureMaster(MasterType.income, 'Salary');
+      final b = await app.ensureMaster(MasterType.income, 'Salary');
+      final c = await app.ensureMaster(MasterType.income, 'SALARY');
+      expect(a.id, isNotNull);
+      expect((b.id, c.id), (a.id, a.id));
+      expect(c.name, 'Salary');
+      expect((await repo.categories()).length, 1);
+      final d = await app.ensureMaster(MasterType.expense, 'Salary');
+      expect(d.id, isNot(a.id), reason: 'other type is another record');
+      final sip = await app.ensureMaster(MasterType.investment, 'Mutual fund SIP');
+      expect(sip.liquidity, Liquidity.growth);
+      expect((await repo.categories()).length, 3);
+    });
+
+    test('updateCategory cannot change the type', () async {
+      final repo = MemoryRepository();
+      final app = await loaded(repo);
+      final src = await app.addCategory('AU', Need.want, type: MasterType.income);
+      await app.updateCategory(BudgetCategory(id: src.id, name: 'AU job', type: MasterType.expense));
+      final rec = (await repo.categories()).single;
+      expect((rec.name, rec.type), ('AU job', MasterType.income));
+      expect(app.categories, isEmpty);
+    });
+  });
+
+  group('MindsetHistory uses investment records\' liquidity', () {
+    MindsetHistory history(List<BudgetCategory> cats, List<Entry> invs) => MindsetHistory(
+          asOf: DateTime(2026, 11, 24),
+          entries: const [],
+          noSpendDays: const {},
+          budgets: const {},
+          categories: cats,
+          investments: invs,
+          ledger: Ledger.from(const [], const []),
+          investGoal: 0,
+          payday: 1,
+          monthCount: 13,
+        );
+
+    final invs = [inv(10000, n(2)), inv(2000, n(3), 'Emergency fund'), inv(500, n(4), 'PPF')];
+
+    test('defaults without records', () {
+      final h = history(const [], invs);
+      expect(h.liquidityOf('Mutual fund SIP'), Liquidity.growth);
+      expect((h.position.liquid, h.position.growth, h.position.locked), (rs(2000), rs(10000), rs(500)));
+    });
+
+    test('a record marked liquid moves its money into the liquid total', () {
+      final h = history(const [
+        BudgetCategory(id: 1, type: MasterType.investment, name: 'Mutual fund SIP', liquidity: Liquidity.liquid),
+        // an expense category with the same name must not count
+        BudgetCategory(id: 2, name: 'PPF', liquidity: Liquidity.liquid),
+      ], invs);
+      expect(h.liquidityOf('Mutual fund SIP'), Liquidity.liquid);
+      expect(h.liquidityOf('PPF'), Liquidity.locked);
+      expect((h.position.liquid, h.position.growth, h.position.locked), (rs(12000), 0, rs(500)));
+      expect(h.position.total, rs(12500));
+    });
+
+    test('AppController feeds its records into the mindset history', () async {
+      final repo = MemoryRepository();
+      await repo.saveEntries(invs);
+      final app = await loaded(repo);
+      expect(app.mindset.history.position.liquid, rs(2000), reason: 'defaults before any record');
+      final sip = await app.addCategory('Mutual fund SIP', Need.want, type: MasterType.investment, liquidity: Liquidity.liquid);
+      expect(app.mindset.history.liquidityOf('Mutual fund SIP'), Liquidity.liquid);
+      expect(app.mindset.history.position.liquid, rs(12000));
+      expect(app.mindset.history.position.growth, 0);
+      await app.updateCategory(sip.copyWith(liquidity: Liquidity.locked));
+      expect(app.mindset.history.position.locked, rs(10500));
+      expect(app.mindset.history.position.liquid, rs(2000));
+      expect(app.investment.total, rs(12500), reason: 'liquidity never changes the amount put in');
+    });
+  });
+
   group('QuickEntryController', () {
     late MemoryRepository repo;
     late AppController app;
@@ -403,16 +513,63 @@ void main() {
       expect(q.saved.every((x) => x.day == dayKey(DateTime(2026, 11, 24))), isTrue);
     });
 
-    test('categoriesFor(expense) is the active categories; others use fixed lists', () async {
+    test('categoriesFor is the active records of the section\'s master type (no fixed lists)', () async {
       await app.addCategory('Outing', Need.want);
       final gym = await app.addCategory('Gym', Need.want);
       await app.addCategory('Food', Need.need);
       await app.updateCategory(gym.copyWith(archived: true));
       expect(q.categoriesFor(EntrySection.expense), app.activeCategoryNames);
       expect(q.categoriesFor(EntrySection.expense), ['Food', 'Outing']);
-      expect(q.categoriesFor(EntrySection.income), Categories.income);
-      expect(q.categoriesFor(EntrySection.investment), Categories.investment);
+      expect(q.categoriesFor(EntrySection.income), isEmpty, reason: 'no income sources created yet');
+      expect(q.categoriesFor(EntrySection.investment), isEmpty, reason: 'no investment types created yet');
       expect(q.categoriesFor(EntrySection.receivable), isEmpty);
+
+      await app.addCategory('Salary', Need.want, type: MasterType.income);
+      final au = await app.addCategory('AU', Need.want, type: MasterType.income);
+      await app.updateCategory(au.copyWith(archived: true));
+      await app.addCategory('Outing', Need.want, type: MasterType.income); // same text, other type
+      await app.addCategory('Stocks', Need.want, type: MasterType.investment);
+      expect(q.categoriesFor(EntrySection.expense), ['Food', 'Outing']);
+      expect(q.categoriesFor(EntrySection.income), ['Outing', 'Salary']);
+      expect(q.categoriesFor(EntrySection.income), app.activeMasterNames(MasterType.income));
+      expect(q.categoriesFor(EntrySection.investment), ['Stocks']);
+      expect(q.categoriesFor(EntrySection.receivable), isEmpty);
+      expect(q.categoriesFor(EntrySection.payable), isEmpty);
+    });
+
+    test('createMasterForRow (income) creates the source and selects it on that row', () async {
+      q.addRow(EntrySection.income);
+      await q.createMasterForRow(EntrySection.income, 1, '  Free  lance ');
+      expect(q.rows[EntrySection.income]![1].category, 'Free lance');
+      expect(q.rows[EntrySection.income]![0].category, isNull);
+      final rec = app.masterNamed(MasterType.income, 'free lance')!;
+      expect((rec.type, rec.liquidity), (MasterType.income, null));
+      expect(app.categories, isEmpty, reason: 'not an expense category');
+      expect(q.categoriesFor(EntrySection.income), ['Free lance']);
+      q.setAmount(EntrySection.income, 1, '2000');
+      expect(await q.save(), 1);
+      expect(app.summary.incomeByCategory, {'Free lance': rs(2000)});
+    });
+
+    test('createMasterForRow (investment) uses the default liquidity, or the one given', () async {
+      await q.createMasterForRow(EntrySection.investment, 0, 'PPF');
+      expect(q.rows[EntrySection.investment]![0].category, 'PPF');
+      expect(app.masterNamed(MasterType.investment, 'PPF')!.liquidity, Liquidity.locked);
+      q.addRow(EntrySection.investment);
+      await q.createMasterForRow(EntrySection.investment, 1, 'Crypto', liquidity: Liquidity.liquid);
+      expect(q.rows[EntrySection.investment]![1].category, 'Crypto');
+      expect(app.masterNamed(MasterType.investment, 'Crypto')!.liquidity, Liquidity.liquid);
+      expect(q.categoriesFor(EntrySection.investment), ['Crypto', 'PPF']);
+    });
+
+    test('createMasterForRow: duplicate within the type throws; same name in another type is fine', () async {
+      await app.addCategory('Family', Need.need); // expense
+      await q.createMasterForRow(EntrySection.income, 0, 'family');
+      expect(q.rows[EntrySection.income]![0].category, 'family');
+      await expectLater(q.createMasterForRow(EntrySection.income, 0, 'FAMILY'),
+          throwsA(isA<DuplicateCategoryError>().having((x) => x.type, 'type', MasterType.income)));
+      expect(q.rows[EntrySection.income]![0].category, 'family');
+      await expectLater(q.createMasterForRow(EntrySection.receivable, 0, 'X'), throwsArgumentError);
     });
 
     test('with no categories yet, expense has no choices', () {

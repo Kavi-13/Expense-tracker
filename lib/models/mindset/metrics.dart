@@ -163,7 +163,14 @@ class MindsetMetrics {
     final buffer = math.max(0, pos.liquid - netOwed);
     final core = Stats.bp(buffer / need);
     final full = Stats.bp((buffer + pos.growth * 7 ~/ 10) / spend);
-    final winBar = topShare != null && topShare < 0.7 ? 9.0 : 6.0;
+    // Irregular income needs a bigger cushion: top source < 70% (A8) or > 30% of income
+    // from sources other than "Salary" (e.g. 100% Business income).
+    final inc = ms.fold<int>(0, (a, m) => a + m.income);
+    final salary = ms.fold<int>(0, (a, m) => a + m.incomeByCategory.entries
+        .where((e) => e.key.toLowerCase() == 'salary')
+        .fold<int>(0, (b, e) => b + e.value));
+    final nonSalaryShare = inc == 0 ? 0.0 : (inc - salary) / inc;
+    final winBar = (topShare != null && topShare < 0.7) || nonSalaryShare > 0.3 ? 9.0 : 6.0;
 
     final edges = [1.0, 3.0, winBar];
     final raw = band(core, edges);
@@ -257,7 +264,9 @@ class MindsetMetrics {
     final n = ms.length, k = n ~/ 2;
     final prior = ms.sublist(0, k), recent = ms.sublist(n - k);
     final ip = Stats.avg([for (final m in prior) m.income]), ir = Stats.avg([for (final m in recent) m.income]);
-    final sp = Stats.avg([for (final m in prior) m.spent]), sr = Stats.avg([for (final m in recent) m.spent]);
+    // spend without one-off shocks (spec A4 tail events)
+    final sp = Stats.avg([for (final m in prior) h.spentWithoutTailEvents(m)]),
+        sr = Stats.avg([for (final m in recent) h.spentWithoutTailEvents(m)]);
     if (ip == 0 || sp == 0) {
       return const LifestyleCreepResult(available: false, note: 'Needs spending in the earlier months to compare.');
     }
@@ -666,7 +675,6 @@ class MindsetMetrics {
       for (final b in l.balances)
         if (b.owesYou > 0 && b.openSinceDay != null && h.todayKey - b.openSinceDay! > 90) b.owesYou,
     ]);
-    final buffer = coreBuffer(h);
     final owedDays = (debtLoad * 30).round();
 
     InsightLevel? lvl;
@@ -678,7 +686,8 @@ class MindsetMetrics {
       title = 'Fixed obligations take ${pct(foir)}';
       body = 'Fixed obligations take ${pct(foir)} of income. Banks treat 50% as the ceiling. '
           'Clearing the smallest one first frees room fastest.';
-    } else if (debtLoad >= 1.0 || (payTotal > buffer && (oldest ?? 0) > 60)) {
+    // spec amended: compare with liquid money, not coreBuffer (that already subtracts the debt)
+    } else if (debtLoad >= 1.0 || (payTotal > h.position.liquid && (oldest ?? 0) > 60)) {
       lvl = InsightLevel.risk;
       title = 'You owe ${_inr(payTotal)}';
       body = payBody('That is more than your safe buffer can absorb. Clearing the smallest one first frees room fastest.');

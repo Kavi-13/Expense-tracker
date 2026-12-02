@@ -11,6 +11,8 @@ import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
+import 'package:budget_tracker/views/dashboard_view.dart';
+import 'package:budget_tracker/views/widgets/link_field.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +20,7 @@ import 'package:provider/provider.dart';
 
 import '../../test/support/fixtures.dart';
 
-const _w = 412.0, _h = 1400.0;
+const _w = 412.0, _h = 1400.0, _hTall = 4400.0;
 
 Future<void> _loadFonts() async {
   final geist = FontLoader('Geist');
@@ -90,6 +92,27 @@ void main() {
       });
     }
 
+    testWidgets('$mode dashboard mindset', (tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, _hTall * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        DashboardView.section.value = 0;
+      });
+      late AppController app;
+      await tester.runAsync(() async => app = await _app());
+      await tester.pumpWidget(_shell(app, NavController()..go(AppTab.dashboard)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mindset analysis'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Savings rate').last); // expand A1 to show the details
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_2b_dashboard_mindset.png'));
+    });
+
     testWidgets('$mode quick entry', (tester) async {
       tester.view
         ..physicalSize = const Size(_w * 2, _h * 2)
@@ -127,6 +150,47 @@ void main() {
       await tester.enterText(find.byType(TextField).first, '28350');
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_7_bulk_entry.png'));
+    });
+  }
+
+  // Link field search sheet (added by the link-field work).
+  for (final dark in [false, true]) {
+    final mode = dark ? 'dark' : 'light';
+    final searchField = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Search or type a new name');
+
+    Future<void> openCategoryLink(WidgetTester tester, Future<AppController> Function() make) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, _h * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      await tester.runAsync(() async => app = await make());
+      await tester.pumpWidget(_shell(app, NavController()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Quick entry for today'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(LinkField).first); // expense category of the first row
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('$mode link field search', (tester) async {
+      await openCategoryLink(tester, _app);
+      await tester.enterText(searchField, 'fo');
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_8_link_field.png'));
+    });
+
+    testWidgets('$mode link field empty', (tester) async {
+      await openCategoryLink(tester, () async {
+        final app = AppController(MemoryRepository(), clock: () => DateTime(2026, 11, 24));
+        await app.load();
+        return app;
+      });
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_8b_link_field_empty.png'));
     });
   }
 }

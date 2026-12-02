@@ -47,7 +47,7 @@ class _BudgetsViewState extends State<BudgetsView> {
               Row(children: [
                 Expanded(child: Text('$month limits', style: AppText.cardTitle)),
                 TextButton.icon(
-                  onPressed: () => showCategoryEditor(context),
+                  onPressed: () => showMasterEditor(context),
                   icon: const Icon(Icons.add, size: 20),
                   label: const Text('Category'),
                 ),
@@ -95,7 +95,7 @@ class _NoCategoriesCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.md),
           FilledButton.icon(
-            onPressed: () => showCategoryEditor(context),
+            onPressed: () => showMasterEditor(context),
             icon: const Icon(Icons.add),
             label: const Text('Create category'),
           ),
@@ -164,7 +164,7 @@ class _ArchivedSectionState extends State<_ArchivedSection> {
               IconButton(
                 tooltip: 'Edit category',
                 icon: Icon(Icons.edit_outlined, size: 20, color: AppColors.muted),
-                onPressed: () => showCategoryEditor(context, category: c),
+                onPressed: () => showMasterEditor(context, record: c),
               ),
               TextButton(
                 onPressed: () => app.updateCategory(c.copyWith(archived: false)),
@@ -285,12 +285,7 @@ class _BudgetCard extends StatelessWidget {
   }
 
   /// Lines with no saved category record (old data) open the editor in create mode.
-  Future<void> _edit(BuildContext context) => showCategoryEditor(
-        context,
-        category: line.category,
-        initialName: line.category.name,
-        initialKind: line.category.kind,
-      );
+  Future<void> _edit(BuildContext context) => showMasterEditor(context, record: line.category);
 
   @override
   Widget build(BuildContext context) {

@@ -1,18 +1,21 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
+import '../controllers/link_options.dart';
 import '../controllers/quick_entry_controller.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../controllers/view_models.dart';
+import '../models/categories.dart';
 import '../models/entry.dart';
 import 'bulk_entry_view.dart';
 import 'widgets/amount_field.dart';
-import 'widgets/category_editor.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
-import 'widgets/person_picker.dart';
+import 'widgets/link_field.dart';
 
 /// Opens the quick-entry sheet for [day], first switching to that day's month
 /// so its saved entries and no-spend mark are loaded.
@@ -86,7 +89,6 @@ class _SheetBody extends StatelessWidget {
     context.watch<AppController>(); // saved list follows reloads
     final c = context.watch<QuickEntryController>();
     final saved = c.saved;
-    final summary = c.headerSummary;
     final n = c.totalCount;
     final isToday = c.day == c.app.today;
 
@@ -99,7 +101,7 @@ class _SheetBody extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(dayTitle.format(c.day), style: AppText.value.copyWith(fontSize: 22)),
               const SizedBox(height: 2),
-              Text(summary.isEmpty ? 'Nothing added yet' : summary, style: AppText.small),
+              for (final line in c.headerLines) Text(line, style: AppText.small),
             ]),
           ),
           IconButton(
@@ -326,8 +328,7 @@ class _RowEditor extends StatelessWidget {
     final error = c.showErrors ? row.error : null;
     final settle = c.settlement(row);
 
-    return LayoutBuilder(
-      builder: (context, box) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (s.hasModes) ...[
           SegmentedButton<EntryKind>(
             segments: [for (final k in s.kinds) ButtonSegment(value: k, label: Text(modeLabel(k)))],
@@ -338,14 +339,7 @@ class _RowEditor extends StatelessWidget {
           const SizedBox(height: AppSpace.sm),
         ],
         _RowLayout(
-          left: row.kind.needsCategory
-              ? _CategoryDropdown(section: s, index: i)
-              : PersonPicker(
-                  value: row.person,
-                  onChanged: (p) => c.setPerson(s, i, p),
-                  onClear: () => c.clearPerson(s, i),
-                  optionsWidth: box.maxWidth - 48,
-                ),
+          left: _RowLink(section: s, index: i),
           right: AmountField(initial: row.amountText, onChanged: (v) => c.setAmount(s, i, v)),
           trailing: IconButton(
             tooltip: 'Remove row',
@@ -373,62 +367,77 @@ class _RowEditor extends StatelessWidget {
               style: AppText.body.copyWith(fontSize: 13),
             ),
           ),
-      ]),
-    );
+      ]);
   }
 }
 
-/// Category picker for one row. Expense rows end with "+ New category…", which opens
-/// the shared category editor and selects the new category on save.
-class _CategoryDropdown extends StatefulWidget {
+/// Picks a phone contact as this row's person (existing person if the name matches).
+/// Returns true when one was picked.
+Future<bool> _pickContact(BuildContext context, QuickEntryController c, EntrySection s, int i) async {
+  final app = c.app;
+  try {
+    final status = await FlutterContacts.permissions.request(PermissionType.read);
+    if (status != PermissionStatus.granted && status != PermissionStatus.limited) {
+      if (context.mounted) toast(context, 'Contacts permission denied — type the name instead');
+      return false;
+    }
+    final contact = await FlutterContacts.native.showPicker(properties: {ContactProperty.phone});
+    final name = contact?.displayName?.trim() ?? '';
+    if (contact == null || name.isEmpty) return false;
+    final existing = app.people.where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+    c.setPerson(
+      s,
+      i,
+      existing != null
+          ? PersonRef(id: existing.id, name: existing.name, phone: existing.phone)
+          : PersonRef(name: name, phone: contact.phones.firstOrNull?.number),
+    );
+    return true;
+  } on PlatformException {
+    if (context.mounted) toast(context, 'Contacts permission denied — type the name instead');
+    return false;
+  }
+}
+
+/// The row's link field: the section's master list, or a person.
+class _RowLink extends StatelessWidget {
   final EntrySection section;
   final int index;
-  const _CategoryDropdown({required this.section, required this.index});
-
-  @override
-  State<_CategoryDropdown> createState() => _CategoryDropdownState();
-}
-
-class _CategoryDropdownState extends State<_CategoryDropdown> {
-  static const _newValue = '\u0000new';
-
-  /// Bumped after the editor closes so the field drops the "+ New category…" pick.
-  int _resets = 0;
-
-  Future<void> _createNew(QuickEntryController c) async {
-    await showCategoryEditor(
-      context,
-      onCreate: (name, kind) => c.createCategoryForRow(widget.index, name, kind),
-    );
-    if (mounted) setState(() => _resets++);
-  }
+  const _RowLink({required this.section, required this.index});
 
   @override
   Widget build(BuildContext context) {
     final c = context.watch<QuickEntryController>();
-    final s = widget.section, i = widget.index;
+    final s = section, i = index;
     final row = c.rows[s]![i];
-    final cats = c.categoriesFor(s);
-    final canCreate = s == EntrySection.expense;
-    final value = cats.contains(row.category) ? row.category : null;
-    return DropdownButtonFormField<String>(
-      key: ValueKey('$value#$_resets'),
-      initialValue: value,
-      isExpanded: true,
-      hint: Text(canCreate && cats.isEmpty ? 'Create a category' : 'Pick', overflow: TextOverflow.ellipsis),
-      dropdownColor: AppColors.surfaceHigh,
-      items: [
-        for (final cat in cats) DropdownMenuItem(value: cat, child: Text(cat, overflow: TextOverflow.ellipsis)),
-        if (canCreate)
-          DropdownMenuItem(
-            value: _newValue,
-            child: Text('+ New category…', style: AppText.rowLabel.copyWith(color: AppColors.accent), overflow: TextOverflow.ellipsis),
-          ),
+    final mt = s.masterType;
+    if (row.kind.needsCategory && mt != null) {
+      return LinkField(
+        target: LinkTargetX.of(mt),
+        value: row.category,
+        hint: c.categoriesFor(s).isEmpty ? 'Create ${mt.label.toLowerCase()}' : 'Pick',
+        onSelected: (o) => c.setCategory(s, i, o.title),
+      );
+    }
+    final p = row.person;
+    return LinkField(
+      target: LinkTarget.person,
+      value: p?.name,
+      subtitle: p != null && p.isNew ? 'New · added on save' : null,
+      hint: 'Name',
+      onSelected: (o) => c.setPerson(
+        s,
+        i,
+        PersonRef(id: o.id, name: o.title, phone: o.id == null ? null : c.app.personById(o.id)?.phone),
+      ),
+      onClear: () => c.clearPerson(s, i),
+      actions: [
+        LinkAction(
+          icon: Icons.contacts_outlined,
+          label: 'Pick from contacts',
+          run: () => _pickContact(context, c, s, i),
+        ),
       ],
-      onChanged: (v) {
-        if (v == null) return;
-        v == _newValue ? _createNew(c) : c.setCategory(s, i, v);
-      },
     );
   }
 }

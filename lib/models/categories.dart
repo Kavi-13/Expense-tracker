@@ -135,5 +135,8 @@ class DuplicateCategoryError implements Exception {
   final MasterType type;
   const DuplicateCategoryError(this.name, [this.type = MasterType.expense]);
   @override
-  String toString() => 'A ${type.label.toLowerCase()} called "$name" already exists';
+  String toString() {
+    final label = type.label.toLowerCase();
+    return '${'aeiou'.contains(label[0]) ? 'An' : 'A'} $label called "$name" already exists';
+  }
 }

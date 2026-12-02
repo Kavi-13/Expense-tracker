@@ -279,7 +279,9 @@ Locked assets (PPF/EPF) are excluded on purpose: they are for compounding, not f
 emergencies.
 
 **Levels (on coreRunway):** `< 1` → risk. `1–3` → watch. `3–6` → tip. `≥ 6` → win.
-If income has a non-salary share above 30% (see A8), raise the win bar to 9 months.
+If income has a non-salary share above 30% (income from sources other than one named "Salary"),
+or the top source is below 70% of income (see A8), raise the win bar to 9 months.
+*(Amended after QA: a 100% "Business" income is non-salary and gets the 9-month bar.)*
 
 **Messages:**
 - win: "Your safe money covers {coreRunway} months of essentials. That is time you own:
@@ -325,6 +327,10 @@ Tomorrow: commit raises before they are spent (Thaler and Benartzi).
 **Sources:** https://nav.al/rich ; https://www.journals.uchicago.edu/doi/10.1086/380085
 
 **Inputs:** `I[m]`, `S[m]` for the last 6 usable months (min 4 → split 2+2; ideal 3+3).
+`S[m]` here **excludes tail-event days**: a single day whose spend is ≥ 10% of that month's
+income and ≥ 3× the month's median logged day, with Need spend ≥ 50% of it (a hospital bill,
+an urgent repair). One-off shocks are not lifestyle. *(Amended after QA: an ₹18k hospital day
+read as +12% creep and cost ~4 score points.)*
 
 **Formula:**
 ```
@@ -554,8 +560,9 @@ recTotal = Σ R.open;  recLoad = recTotal / mInc
 recAged  = Σ R.open where age > 90 days                 // money at risk of becoming a gift
 ```
 **Levels:**
-- risk: `FOIR ≥ 0.50`, or `debtLoad ≥ 1.0`, or (`payTotal > coreBuffer` and
-  `oldestPayableDays > 60`)
+- risk: `FOIR ≥ 0.50`, or `debtLoad ≥ 1.0`, or (`payTotal > liquid` and
+  `oldestPayableDays > 60`) *(amended after QA: coreBuffer already subtracts what you owe,
+  so comparing against it counted the debt twice)*
 - watch: `FOIR ≥ 0.40`, or `debtLoad ≥ 0.3`, or `recLoad ≥ 0.5`, or `recAged > 0`
 - win: `payTotal == 0` and `FOIR < 0.20` (show at most once a month)
 

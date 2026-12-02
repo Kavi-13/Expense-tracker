@@ -3,12 +3,15 @@ import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
 import '../controllers/bulk_entry_controller.dart';
+import '../controllers/link_options.dart';
 import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/bulk_split.dart';
+import '../models/categories.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/common.dart';
+import 'widgets/link_field.dart';
 import 'widgets/month_bar.dart';
 
 /// Pushes the bulk-entry screen for the month AppController is viewing.
@@ -47,22 +50,19 @@ class _FormCard extends StatelessWidget {
   Widget build(BuildContext context) {
     context.watch<AppController>(); // month switches and saved splits
     final c = context.watch<BulkEntryController>();
-    final cats = c.categories;
     final month = c.month;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const CardTitle('Monthly income'),
         const SizedBox(height: AppSpace.md),
-        Text('Category', style: AppText.label),
+        Text('Income source', style: AppText.label),
         const SizedBox(height: AppSpace.xs),
-        DropdownButtonFormField<String>(
-          key: ValueKey(c.category),
-          initialValue: cats.contains(c.category) ? c.category : null,
-          isExpanded: true,
-          hint: const Text('Pick'),
-          dropdownColor: AppColors.surfaceHigh,
-          items: [for (final cat in cats) DropdownMenuItem(value: cat, child: Text(cat, overflow: TextOverflow.ellipsis))],
-          onChanged: (v) => v == null ? null : c.setCategory(v),
+        LinkField(
+          target: LinkTarget.incomeSource,
+          value: c.category,
+          // "Salary" is offered before it exists; it is created on save.
+          subtitle: c.app.masterNamed(MasterType.income, c.category) == null ? 'New · created when you save' : null,
+          onSelected: (o) => c.setCategory(o.title),
         ),
         const SizedBox(height: AppSpace.md),
         Text('Monthly amount', style: AppText.label),
