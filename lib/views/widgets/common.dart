@@ -64,15 +64,15 @@ class StatTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppCard(
         onTap: onTap,
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label, style: AppText.label),
-            const SizedBox(height: AppSpace.xs),
+            SizedBox(height: AppSpace.xs),
             Text(value, style: AppText.value.copyWith(color: valueColor ?? AppColors.text)),
             if (caption != null) ...[
-              const SizedBox(height: 2),
+              SizedBox(height: 2),
               Text(caption!, style: AppText.label),
             ],
           ],
@@ -88,7 +88,7 @@ class PairRow extends StatelessWidget {
   Widget build(BuildContext context) => IntrinsicHeight(
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(child: left),
-          const SizedBox(width: AppSpace.sm),
+          SizedBox(width: AppSpace.sm),
           Expanded(child: right),
         ]),
       );
@@ -97,9 +97,9 @@ class PairRow extends StatelessWidget {
 /// Thin rounded progress bar.
 class ThinBar extends StatelessWidget {
   final double ratio;
-  final Color color;
+  final Color? color; // default: bar colour
   final double height;
-  const ThinBar({super.key, required this.ratio, this.color = AppColors.bar, this.height = 6});
+  const ThinBar({super.key, required this.ratio, this.color, this.height = 6});
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -109,7 +109,7 @@ class ThinBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: ratio.clamp(0, 1).toDouble(),
             backgroundColor: AppColors.surfaceHigh,
-            valueColor: AlwaysStoppedAnimation(color),
+            valueColor: AlwaysStoppedAnimation(color ?? AppColors.bar),
           ),
         ),
       );
@@ -208,7 +208,7 @@ class Tag extends StatelessWidget {
 /// Insight level → label, colour, icon (one mapping for the whole app).
 extension InsightLevelStyle on InsightLevel {
   String get label => const ['Risk', 'Watch', 'Tip', 'Win'][index];
-  Color get color => const [AppColors.expense, AppColors.warn, AppColors.accent, AppColors.income][index];
+  Color get color => [AppColors.expense, AppColors.warn, AppColors.accent, AppColors.income][index];
   IconData get icon => const [Icons.warning_amber_rounded, Icons.visibility_outlined, Icons.lightbulb_outline, Icons.check_rounded][index];
   Tag get tag => Tag(label, color: color, icon: icon);
 }
@@ -221,7 +221,7 @@ extension NeedStyle on Need {
 }
 
 /// Shown next to a category that is archived (hidden from pickers).
-const archivedTag = Tag('Archived', color: AppColors.muted);
+Tag get archivedTag => Tag('Archived', color: AppColors.muted);
 
 /// Entry kind → colour and short label.
 extension EntryKindStyle on EntryKind {
@@ -314,7 +314,7 @@ final segmentedStyle = SegmentedButton.styleFrom(
   selectedBackgroundColor: AppColors.selected,
   selectedForegroundColor: AppColors.text,
   foregroundColor: AppColors.textSoft,
-  side: const BorderSide(color: AppColors.outline),
+  side: BorderSide(color: AppColors.outline),
 );
 
 /// Shows a snackbar (one helper for feedback messages).

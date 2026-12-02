@@ -128,7 +128,7 @@ class _CategoryEditorDialogState extends State<_CategoryEditorDialog> {
             onSubmitted: (_) => _save(),
           ),
           const SizedBox(height: AppSpace.sm),
-          const Text('Counts as', style: AppText.label),
+          Text('Counts as', style: AppText.label),
           const SizedBox(height: AppSpace.xs),
           SegmentedButton<Need>(
             segments: [for (final n in Need.values) ButtonSegment(value: n, label: Text(n.label))],
@@ -195,7 +195,7 @@ class CategorySuggestions extends StatelessWidget {
               tooltip: 'Create $name (${kind.label})',
               materialTapTargetSize: MaterialTapTargetSize.padded,
               backgroundColor: AppColors.surfaceHigh,
-              side: const BorderSide(color: AppColors.outline),
+              side: BorderSide(color: AppColors.outline),
               labelStyle: AppText.small.copyWith(color: AppColors.text),
               onPressed: () => _add(context, name, kind),
             ),

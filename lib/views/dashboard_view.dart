@@ -85,10 +85,10 @@ class _TrendCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const CardTitle('Income vs expense, 6 months'),
         const SizedBox(height: AppSpace.sm),
-        const Legend([('Income', AppColors.chartIncome), ('Expense', AppColors.chartExpense)]),
+        Legend([('Income', AppColors.chartIncome), ('Expense', AppColors.chartExpense)]),
         const SizedBox(height: AppSpace.md),
         BarChart(
-          colors: const [AppColors.chartIncome, AppColors.chartExpense],
+          colors: [AppColors.chartIncome, AppColors.chartExpense],
           groups: [for (final t in trend) BarGroup(monthShort.format(t.month), [t.income, t.spent], tooltip: tip(t))],
         ),
         if (summary.isCurrentMonth) ...[
@@ -138,7 +138,7 @@ class _CategoryCard extends StatelessWidget {
                         widthFactor: e.ofTop.clamp(0.02, 1).toDouble(),
                         child: Container(
                           height: 10,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: AppColors.chartExpense,
                             borderRadius: BorderRadius.horizontal(right: Radius.circular(4)),
                           ),
@@ -192,7 +192,7 @@ class _DailyCard extends StatelessWidget {
         const SizedBox(height: AppSpace.md),
         BarChart(
           barWidth: 0,
-          colors: const [AppColors.chartExpense],
+          colors: [AppColors.chartExpense],
           referenceValue: pace > 0 ? pace : null,
           groups: [
             for (final d in days)

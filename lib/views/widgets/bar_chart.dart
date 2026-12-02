@@ -20,7 +20,7 @@ class BarChart extends StatelessWidget {
   final double height;
   final double barWidth; // 0 = fill the slot
   final int? referenceValue;
-  final Color markerColor;
+  final Color? markerColor; // default: expense colour
 
   const BarChart({
     super.key,
@@ -29,7 +29,7 @@ class BarChart extends StatelessWidget {
     this.height = 150,
     this.barWidth = 14,
     this.referenceValue,
-    this.markerColor = AppColors.expense,
+    this.markerColor,
   });
 
   @override
@@ -63,7 +63,7 @@ class BarChart extends StatelessWidget {
                               width: 7,
                               height: 7,
                               margin: const EdgeInsets.only(bottom: 3),
-                              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: markerColor, width: 2)),
+                              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: markerColor ?? AppColors.expense, width: 2)),
                             ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,

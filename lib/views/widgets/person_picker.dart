@@ -41,7 +41,7 @@ class PersonPicker extends StatelessWidget {
           Expanded(child: Text(v.name, overflow: TextOverflow.ellipsis, style: AppText.num.copyWith(fontSize: 15))),
           IconButton(
             tooltip: 'Clear person',
-            icon: const Icon(Icons.close, size: 18, color: AppColors.muted),
+            icon: Icon(Icons.close, size: 18, color: AppColors.muted),
             onPressed: onClear,
           ),
         ]),
@@ -100,10 +100,10 @@ class _PersonSearch extends StatelessWidget {
         textCapitalization: TextCapitalization.words,
         decoration: InputDecoration(
           hintText: 'Name',
-          prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.muted),
+          prefixIcon: Icon(Icons.search, size: 20, color: AppColors.muted),
           suffixIcon: IconButton(
             tooltip: 'Pick from contacts',
-            icon: const Icon(Icons.contacts_outlined, size: 20, color: AppColors.muted),
+            icon: Icon(Icons.contacts_outlined, size: 20, color: AppColors.muted),
             onPressed: () => _pickContact(context, app),
           ),
         ),
@@ -118,7 +118,7 @@ class _PersonSearch extends StatelessWidget {
             elevation: 8,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: AppColors.outline),
+              side: BorderSide(color: AppColors.outline),
             ),
             clipBehavior: Clip.antiAlias,
             child: SizedBox(
@@ -142,9 +142,9 @@ class _PersonSearch extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.outline))),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: AppColors.outline))),
           child: Row(children: [
-            const Icon(Icons.person_add_alt, size: 20, color: AppColors.accent),
+            Icon(Icons.person_add_alt, size: 20, color: AppColors.accent),
             const SizedBox(width: 10),
             Expanded(
               child: Text('Add “${p.name}” as new person',

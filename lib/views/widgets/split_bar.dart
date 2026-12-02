@@ -17,7 +17,7 @@ class SplitBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         child: parts.isEmpty
-            ? const ColoredBox(color: AppColors.surfaceHigh)
+            ? ColoredBox(color: AppColors.surfaceHigh)
             : Row(children: [
                 for (var i = 0; i < parts.length; i++) ...[
                   if (i > 0) const SizedBox(width: 2),

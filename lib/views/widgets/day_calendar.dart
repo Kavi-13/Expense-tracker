@@ -81,7 +81,7 @@ class _DayCell extends StatelessWidget {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppSpace.fieldRadius),
       side: isToday
-          ? const BorderSide(color: AppColors.accent, width: 2)
+          ? BorderSide(color: AppColors.accent, width: 2)
           : BorderSide(color: missed ? AppColors.expense : Colors.transparent),
     );
     return Semantics(

@@ -105,7 +105,7 @@ class _SheetBody extends StatelessWidget {
           IconButton(
             tooltip: 'Close',
             iconSize: 24,
-            icon: const Icon(Icons.close, color: AppColors.textSoft),
+            icon: Icon(Icons.close, color: AppColors.textSoft),
             onPressed: () => Navigator.of(context).pop(),
           ),
         ]),
@@ -126,7 +126,7 @@ class _SheetBody extends StatelessWidget {
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(44, 44),
                           foregroundColor: AppColors.text,
-                          side: const BorderSide(color: AppColors.outline),
+                          side: BorderSide(color: AppColors.outline),
                           shape: const StadiumBorder(),
                         ),
                       ),
@@ -152,7 +152,7 @@ class _SheetBody extends StatelessWidget {
       // Footer
       Container(
         padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xl),
-        decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.hairline))),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: AppColors.hairline))),
         child: FilledButton(
           onPressed: c.canSave ? () => _save(context, c) : null,
           child: Text(c.saving ? 'Saving…' : (n == 1 ? 'Save 1 entry' : 'Save $n entries')),
@@ -234,13 +234,13 @@ class _SavedCard extends StatelessWidget {
             Expanded(
               child: Row(children: [
                 Flexible(child: Text(c.savedLabel(e), style: AppText.small, overflow: TextOverflow.ellipsis)),
-                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), const Tag('Split', color: AppColors.accent)],
+                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.accent)],
               ]),
             ),
             Text(inr(e.amountPaise), style: AppText.num),
             IconButton(
               tooltip: 'Delete entry',
-              icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.muted),
+              icon: Icon(Icons.delete_outline, size: 20, color: AppColors.muted),
               onPressed: () => _delete(context, c, e),
             ),
           ]),
@@ -273,7 +273,7 @@ class _SectionBody extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
           child: _RowLayout(
             left: Text(header, style: AppText.label),
-            right: const Text('Amount (₹)', style: AppText.label),
+            right: Text('Amount (₹)', style: AppText.label),
             trailing: const SizedBox(width: 48),
           ),
         ),
@@ -349,7 +349,7 @@ class _RowEditor extends StatelessWidget {
           right: AmountField(initial: row.amountText, onChanged: (v) => c.setAmount(s, i, v)),
           trailing: IconButton(
             tooltip: 'Remove row',
-            icon: const Icon(Icons.close, color: AppColors.muted),
+            icon: Icon(Icons.close, color: AppColors.muted),
             onPressed: () => c.removeRow(s, i),
           ),
         ),

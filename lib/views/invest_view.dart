@@ -17,7 +17,7 @@ class InvestView extends StatelessWidget {
   const InvestView({super.key});
 
   /// Categorical colours in a fixed order (never cycled; extra slices fold into "Other").
-  static const _sliceColors = [
+  static List<Color> get _sliceColors => [
     AppColors.chartIncome,
     AppColors.income,
     AppColors.accent,
@@ -79,7 +79,7 @@ class InvestView extends StatelessWidget {
                 for (final e in entries)
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.hairline))),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: AppColors.hairline))),
                     child: Row(children: [
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -95,7 +95,7 @@ class InvestView extends StatelessWidget {
                   ),
             ]),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: AppSpace.xs),
             child: Text('Shows what you put in, not daily prices.', style: AppText.label),
           ),
@@ -117,7 +117,7 @@ class _HeroCard extends StatelessWidget {
       highlight: true,
       padding: const EdgeInsets.all(AppSpace.xl),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Total you have put in', style: AppText.small),
+        Text('Total you have put in', style: AppText.small),
         Text(inr(inv.total), style: AppText.hero),
         const SizedBox(height: AppSpace.sm),
         Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -128,7 +128,7 @@ class _HeroCard extends StatelessWidget {
         BarChart(
           height: 96,
           barWidth: 0,
-          colors: const [AppColors.chartIncome],
+          colors: [AppColors.chartIncome],
           groups: [
             for (final t in inv.lastSix) BarGroup(monthShort.format(t.month), [t.invested], tooltip: tip(t.invested, t.month)),
           ],

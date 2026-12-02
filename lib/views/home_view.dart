@@ -69,7 +69,7 @@ class HomeView extends StatelessWidget {
               const SizedBox(height: AppSpace.md),
               DayCalendar(summary: s, onDay: (d) => showQuickEntry(context, d)),
               const SizedBox(height: AppSpace.md),
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: AppSpace.xs),
                 child: Legend([
                   ('Missed, tap to add', AppColors.expense),
@@ -97,7 +97,7 @@ class HomeView extends StatelessWidget {
               onTap: () => _openPeople(context),
             ),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: AppSpace.xs),
             child: Row(children: [
               Icon(Icons.smartphone, size: 16, color: AppColors.muted),
@@ -242,10 +242,10 @@ class _InvestCard extends StatelessWidget {
     return AppCard(
       onTap: () => context.read<NavController>().go(AppTab.invest),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const CardTitle('Investments', trailing: Icon(Icons.chevron_right, color: AppColors.muted, size: 20)),
+        CardTitle('Investments', trailing: Icon(Icons.chevron_right, color: AppColors.muted, size: 20)),
         const SizedBox(height: 10),
         Row(children: [
-          const Text('This month', style: AppText.body),
+          Text('This month', style: AppText.body),
           const SizedBox(width: AppSpace.sm),
           Expanded(
             child: Text.rich(
@@ -253,7 +253,7 @@ class _InvestCard extends StatelessWidget {
                 TextSpan(text: inr(inv.thisMonth), style: const TextStyle(fontWeight: FontWeight.w600)),
                 TextSpan(
                   text: app.investGoal > 0 ? ' of ${inr(app.investGoal)} goal' : ' · no goal set',
-                  style: const TextStyle(color: AppColors.muted),
+                  style: TextStyle(color: AppColors.muted),
                 ),
               ]),
               textAlign: TextAlign.right,

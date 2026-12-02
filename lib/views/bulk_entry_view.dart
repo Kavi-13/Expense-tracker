@@ -24,7 +24,7 @@ class BulkEntryView extends StatelessWidget {
         create: (ctx) => BulkEntryController(ctx.read<AppController>()),
         child: Scaffold(
           appBar: const MonthAppBar(prefix: 'Bulk entry ·'),
-          body: ScreenList(children: const [
+          body: ScreenList(children: [
             Padding(
               padding: EdgeInsets.symmetric(horizontal: AppSpace.xs),
               child: Text('Spread one monthly amount across the days — like salary ÷ days.', style: AppText.body),
@@ -53,7 +53,7 @@ class _FormCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const CardTitle('Monthly income'),
         const SizedBox(height: AppSpace.md),
-        const Text('Category', style: AppText.label),
+        Text('Category', style: AppText.label),
         const SizedBox(height: AppSpace.xs),
         DropdownButtonFormField<String>(
           key: ValueKey(c.category),
@@ -65,7 +65,7 @@ class _FormCard extends StatelessWidget {
           onChanged: (v) => v == null ? null : c.setCategory(v),
         ),
         const SizedBox(height: AppSpace.md),
-        const Text('Monthly amount', style: AppText.label),
+        Text('Monthly amount', style: AppText.label),
         const SizedBox(height: AppSpace.xs),
         AmountField(
           // Re-created when the month's splits change, so it shows the cleared text after a save.
@@ -76,7 +76,7 @@ class _FormCard extends StatelessWidget {
           onChanged: c.setAmount,
         ),
         const SizedBox(height: AppSpace.md),
-        const Text('Split across', style: AppText.label),
+        Text('Split across', style: AppText.label),
         const SizedBox(height: AppSpace.xs),
         SegmentedButton<SplitRange>(
           segments: [
@@ -93,7 +93,7 @@ class _FormCard extends StatelessWidget {
         ),
         if (c.range == SplitRange.fromDay) ...[
           const SizedBox(height: AppSpace.md),
-          const Text('Start on', style: AppText.label),
+          Text('Start on', style: AppText.label),
           const SizedBox(height: AppSpace.xs),
           DropdownButtonFormField<int>(
             key: ValueKey('${monthKey(month)}-${c.firstDay}'),
@@ -140,7 +140,7 @@ class _Preview extends StatelessWidget {
         Text(c.previewText, style: AppText.body),
         Text('${inr(c.amount!)} total over ${c.dayCount} ${c.dayCount == 1 ? 'day' : 'days'}', style: AppText.body),
         const SizedBox(height: AppSpace.md),
-        const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Icon(Icons.info_outline, size: 16, color: AppColors.muted),
           SizedBox(width: AppSpace.sm),
           Expanded(
@@ -171,7 +171,7 @@ class _ReplaceNote extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpace.fieldRadius),
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.warn),
+        Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.warn),
         const SizedBox(width: AppSpace.sm),
         Expanded(
           child: Text(
@@ -209,7 +209,7 @@ class _SaveButton extends StatelessWidget {
     return FilledButton(
       onPressed: c.canSave ? () => _save(context, c) : null,
       child: c.saving
-          ? const Row(mainAxisSize: MainAxisSize.min, children: [
+          ? Row(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.text)),
               SizedBox(width: AppSpace.md),
               Text('Adding…'),
@@ -279,7 +279,7 @@ class _SavedSplits extends StatelessWidget {
                 Text(inr(b.total), style: AppText.num.copyWith(color: b.kind.color)),
                 IconButton(
                   tooltip: 'Undo split',
-                  icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.muted),
+                  icon: Icon(Icons.delete_outline, size: 20, color: AppColors.muted),
                   onPressed: () => _undo(context, c, b),
                 ),
               ]),

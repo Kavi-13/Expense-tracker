@@ -66,7 +66,7 @@ class _BudgetsViewState extends State<BudgetsView> {
           for (final b in lines) _BudgetCard(line: b, app: app),
           if (!app.hasNoCategories && suggestions.isNotEmpty && app.activeCategories.length < 5)
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Suggestions', style: AppText.label),
+              Text('Suggestions', style: AppText.label),
               const SizedBox(height: AppSpace.xs),
               CategorySuggestions(suggestions),
             ]),
@@ -88,7 +88,7 @@ class _NoCategoriesCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const CardTitle('Create your own spending categories'),
           const SizedBox(height: AppSpace.xs),
-          const Text(
+          Text(
             'Make the categories you actually spend on, tag each as a Need or a Want, '
             'then set a limit for this month.',
             style: AppText.body,
@@ -101,7 +101,7 @@ class _NoCategoriesCard extends StatelessWidget {
           ),
           if (suggestions.isNotEmpty) ...[
             const SizedBox(height: AppSpace.md),
-            const Text('Or tap to add a common one', style: AppText.label),
+            Text('Or tap to add a common one', style: AppText.label),
             const SizedBox(height: AppSpace.xs),
             CategorySuggestions(suggestions),
           ],
@@ -121,7 +121,7 @@ class _CopyCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           CardTitle('No limits for $month yet'),
           const SizedBox(height: AppSpace.xs),
-          const Text('Start from last time and adjust, or set each limit yourself.', style: AppText.body),
+          Text('Start from last time and adjust, or set each limit yourself.', style: AppText.body),
           const SizedBox(height: AppSpace.md),
           const CopyLimitsButton(filled: true),
           const SizedBox(height: AppSpace.xs),
@@ -163,7 +163,7 @@ class _ArchivedSectionState extends State<_ArchivedSection> {
               const Spacer(),
               IconButton(
                 tooltip: 'Edit category',
-                icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.muted),
+                icon: Icon(Icons.edit_outlined, size: 20, color: AppColors.muted),
                 onPressed: () => showCategoryEditor(context, category: c),
               ),
               TextButton(
@@ -191,7 +191,7 @@ class _PayYourselfCard extends StatelessWidget {
           'Pay yourself first',
           trailing: goal == 0
               ? null
-              : (app.investGoalMet ? const Tag('Done', color: AppColors.income) : const Tag('Not yet', color: AppColors.warn)),
+              : (app.investGoalMet ? Tag('Done', color: AppColors.income) : Tag('Not yet', color: AppColors.warn)),
         ),
         const SizedBox(height: AppSpace.sm),
         Text('${inr(app.investment.thisMonth)} invested', style: AppText.value.copyWith(color: AppColors.invest)),
@@ -311,7 +311,7 @@ class _BudgetCard extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Edit category',
-          icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.muted),
+          icon: Icon(Icons.edit_outlined, size: 20, color: AppColors.muted),
           onPressed: () => _edit(context),
         ),
       ]),

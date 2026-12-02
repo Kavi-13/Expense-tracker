@@ -10,18 +10,43 @@ import 'views/home_view.dart';
 import 'views/insights_view.dart';
 import 'views/invest_view.dart';
 
-class BudgetApp extends StatelessWidget {
+/// Follows the phone's light/dark setting with the TechInsight AI palettes.
+class BudgetApp extends StatefulWidget {
   const BudgetApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'Budget Tracker',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
-        darkTheme: buildTheme(),
-        themeMode: ThemeMode.dark,
-        home: const AppShell(),
-      );
+  State<BudgetApp> createState() => _BudgetAppState();
+}
+
+class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
+  Brightness get _brightness => WidgetsBinding.instance.platformDispatcher.platformBrightness;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _brightness;
+    return MaterialApp(
+      title: 'Budget Tracker',
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(b), // also points AppColors at this palette
+      // Keyed so every screen rebuilds with the new palette (controllers live above, no data lost).
+      home: KeyedSubtree(key: ValueKey(b), child: const AppShell()),
+    );
+  }
 }
 
 /// Bottom-nav shell: Home · Dashboard · Insights · Budgets · Invest.
