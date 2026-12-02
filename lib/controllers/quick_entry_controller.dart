@@ -29,12 +29,12 @@ extension EntrySectionX on EntrySection {
 
   bool get hasModes => kinds[0] != kinds[1];
 
-  /// Fixed lists for income/investment. Expense categories are user-created:
-  /// use [QuickEntryController.categoriesFor].
-  List<String> get fixedCategories => switch (this) {
-        EntrySection.income => Categories.income,
-        EntrySection.investment => Categories.investment,
-        _ => const [],
+  /// The master list this section's rows link to (null: person-only sections).
+  MasterType? get masterType => switch (this) {
+        EntrySection.expense => MasterType.expense,
+        EntrySection.income => MasterType.income,
+        EntrySection.investment => MasterType.investment,
+        _ => null,
       };
 
   static EntrySection of(EntryKind k) => EntrySection.values.firstWhere((s) => s.kinds.contains(k));
@@ -96,16 +96,24 @@ class QuickEntryController extends ChangeNotifier {
   DraftRow _newRow(EntrySection s) =>
       DraftRow(kind: s.kinds.first);
 
-  /// Category choices for a section: the user's active expense categories, or the fixed lists.
-  List<String> categoriesFor(EntrySection s) =>
-      s == EntrySection.expense ? app.activeCategoryNames : s.fixedCategories;
-
-  /// Creates an expense category from the sheet and selects it on that row.
-  Future<void> createCategoryForRow(int row, String name, Need kind) async {
-    final c = await app.addCategory(name, kind);
-    if (_disposed) return;
-    setCategory(EntrySection.expense, row, c.name);
+  /// Link-field choices for a section: the user's active records of its master type.
+  List<String> categoriesFor(EntrySection s) {
+    final t = s.masterType;
+    return t == null ? const [] : app.activeMasterNames(t);
   }
+
+  /// Creates a master record from the sheet ("+ Create a new …") and selects it on that row.
+  Future<void> createMasterForRow(EntrySection s, int row, String name, {Need kind = Need.want, Liquidity? liquidity}) async {
+    final t = s.masterType;
+    if (t == null) throw ArgumentError('$s has no master list');
+    final c = await app.addCategory(name, kind, type: t, liquidity: liquidity);
+    if (_disposed) return;
+    setCategory(s, row, c.name);
+  }
+
+  /// Expense shortcut kept for existing callers.
+  Future<void> createCategoryForRow(int row, String name, Need kind) =>
+      createMasterForRow(EntrySection.expense, row, name, kind: kind);
 
   List<Entry> get saved => app.entriesOn(day);
   bool get isNoSpend => app.isNoSpend(day);

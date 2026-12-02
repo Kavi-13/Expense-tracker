@@ -9,66 +9,150 @@ import '../models/month_summary.dart';
 import 'widgets/bar_chart.dart';
 import 'widgets/common.dart';
 import 'widgets/data_table_sheet.dart';
+import 'widgets/mindset_metric_card.dart';
+import 'widgets/mindset_score_card.dart';
 import 'widgets/month_bar.dart';
 
-/// KPIs and charts for the viewed month (and the 3 / 6 months ending at it).
+/// Two tabs for the viewed month: "Overview" (KPIs and charts for the month and the
+/// 3 / 6 months ending at it) and "Mindset analysis" (the 14 money-mindset checks).
 class DashboardView extends StatefulWidget {
   const DashboardView({super.key});
+
+  /// Selected inner tab (0 Overview, 1 Mindset analysis). Other screens set it to
+  /// deep-link, e.g. Insights → "See all 14 checks".
+  static final section = ValueNotifier<int>(0);
 
   @override
   State<DashboardView> createState() => _DashboardViewState();
 }
 
-class _DashboardViewState extends State<DashboardView> {
+class _DashboardViewState extends State<DashboardView> with SingleTickerProviderStateMixin {
   static const _periods = [(1, 'Month'), (3, '3 months'), (6, '6 months')];
   int _months = 1;
+  MindsetFilter _filter = MindsetFilter.all;
+  late final TabController _tabs =
+      TabController(length: 2, vsync: this, initialIndex: DashboardView.section.value.clamp(0, 1));
+
+  @override
+  void initState() {
+    super.initState();
+    DashboardView.section.addListener(_fromOutside);
+    _tabs.addListener(() => DashboardView.section.value = _tabs.index);
+  }
+
+  void _fromOutside() {
+    final i = DashboardView.section.value.clamp(0, 1);
+    if (_tabs.index != i) _tabs.animateTo(i);
+  }
+
+  @override
+  void dispose() {
+    DashboardView.section.removeListener(_fromOutside);
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
+    return Scaffold(
+      appBar: const MonthAppBar(),
+      body: Column(children: [
+        TabBar(
+          controller: _tabs,
+          labelColor: AppColors.text,
+          unselectedLabelColor: AppColors.muted,
+          indicatorColor: AppColors.accent,
+          dividerColor: AppColors.hairline,
+          labelStyle: AppText.rowLabel.copyWith(fontWeight: FontWeight.w600),
+          unselectedLabelStyle: AppText.rowLabel,
+          tabs: const [Tab(text: 'Overview'), Tab(text: 'Mindset analysis')],
+        ),
+        Expanded(
+          child: TabBarView(controller: _tabs, children: [_overview(app), _mindset(app)]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _overview(AppController app) {
     final s = app.summary;
     final p = app.periodTotals(_months);
     final kept = p.keptRatio;
-    return Scaffold(
-      appBar: const MonthAppBar(),
-      body: ScreenList(
-        onRefresh: app.load,
-        children: [
-          Wrap(spacing: AppSpace.sm, children: [
-            for (final (n, label) in _periods)
+    return ScreenList(
+      onRefresh: app.load,
+      children: [
+        const SizedBox(height: AppSpace.xs),
+        Wrap(spacing: AppSpace.sm, children: [
+          for (final (n, label) in _periods)
+            ChoiceChip(
+              label: Text(label),
+              selected: _months == n,
+              onSelected: (_) => setState(() => _months = n),
+            ),
+        ]),
+        PairRow(
+          StatTile(label: 'Real income', value: inr(p.income), caption: _months == 1 ? null : 'Last $_months months'),
+          StatTile(
+            label: 'Real expenses',
+            value: inr(p.spent),
+            caption: _months == 1 ? '${inr(s.averagePerLoggedDay)}/day average' : '${inr(p.spentPerMonth)}/month average',
+          ),
+        ),
+        PairRow(
+          StatTile(
+            label: 'Net cash flow',
+            value: inr(p.net, signed: true),
+            valueColor: p.net < 0 ? AppColors.expense : null,
+            caption: 'Before investing',
+          ),
+          StatTile(
+            label: 'Savings rate',
+            value: kept == null ? '—' : pct(kept),
+            valueColor: kept != null && kept < 0 ? AppColors.expense : null,
+            caption: 'Goal 20%+',
+          ),
+        ),
+        _TrendCard(trend: app.trend, summary: s),
+        _CategoryCard(total: s.spent, shares: app.spendShares),
+        _DailyCard(summary: s),
+      ],
+    );
+  }
+
+  Widget _mindset(AppController app) {
+    final checks = [for (final r in app.mindsetChecks) if (_filter.matches(r)) r];
+    return ScreenList(
+      onRefresh: app.load,
+      children: [
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          '14 checks based on Housel, Naval, Buffett & Munger, Bogle, Taleb and behavioural finance. '
+          'Calculated on your phone from your own entries.',
+          style: AppText.small,
+        ),
+        MindsetScoreCard(score: app.mindset.score),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(children: [
+            for (final f in MindsetFilter.values) ...[
+              if (f.index > 0) const SizedBox(width: AppSpace.sm),
               ChoiceChip(
-                label: Text(label),
-                selected: _months == n,
-                onSelected: (_) => setState(() => _months = n),
+                label: Text(f.label),
+                selected: _filter == f,
+                onSelected: (_) => setState(() => _filter = f),
               ),
+            ],
           ]),
-          PairRow(
-            StatTile(label: 'Real income', value: inr(p.income), caption: _months == 1 ? null : 'Last $_months months'),
-            StatTile(
-              label: 'Real expenses',
-              value: inr(p.spent),
-              caption: _months == 1 ? '${inr(s.averagePerLoggedDay)}/day average' : '${inr(p.spentPerMonth)}/month average',
-            ),
-          ),
-          PairRow(
-            StatTile(
-              label: 'Net cash flow',
-              value: inr(p.net, signed: true),
-              valueColor: p.net < 0 ? AppColors.expense : null,
-              caption: 'Before investing',
-            ),
-            StatTile(
-              label: 'Savings rate',
-              value: kept == null ? '—' : pct(kept),
-              valueColor: kept != null && kept < 0 ? AppColors.expense : null,
-              caption: 'Goal 20%+',
-            ),
-          ),
-          _TrendCard(trend: app.trend, summary: s),
-          _CategoryCard(total: s.spent, shares: app.spendShares),
-          _DailyCard(summary: s),
-        ],
-      ),
+        ),
+        if (checks.isEmpty)
+          const EmptyNote('No checks match this filter.')
+        else
+          for (final r in checks) MindsetMetricCard(key: ValueKey(r.metric), result: r),
+        Text('Tap a check to see why it says this, how it is worked out and your numbers.',
+            style: AppText.label, textAlign: TextAlign.center),
+      ],
     );
   }
 }

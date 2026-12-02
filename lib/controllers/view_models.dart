@@ -3,6 +3,7 @@ import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/insights.dart';
 import '../models/ledger.dart';
+import '../models/mindset/score.dart';
 import 'app_controller.dart';
 import 'bulk_entry_controller.dart';
 
@@ -252,4 +253,169 @@ extension ViewModels on AppController {
     }
     return '$first$pace. $next';
   }
+}
+
+// ---- money mindset (Dashboard "Mindset analysis", Insights score card) ----
+
+/// Filter chips above the mindset checks.
+enum MindsetFilter { all, attention, wins, noData }
+
+extension MindsetFilterX on MindsetFilter {
+  String get label => const ['All', 'Needs attention', 'Wins', 'Not enough data'][index];
+
+  bool matches(MetricResult r) => switch (this) {
+        MindsetFilter.all => true,
+        MindsetFilter.attention => r.available && (r.level == InsightLevel.risk || r.level == InsightLevel.watch),
+        MindsetFilter.wins => r.available && r.level == InsightLevel.win,
+        MindsetFilter.noData => !r.available,
+      };
+}
+
+String _months(double? m) => m == null ? '—' : '${oneDecimal(m)} ${m == 1 ? 'month' : 'months'}';
+String _n(int n, String one) => '$n ${n == 1 ? one : '${one}s'}';
+String _signedPct(double? r) => r == null ? '—' : '${r > 0 ? '+' : r < 0 ? '−' : '±'}${pct(r.abs())}';
+String _yearsText(double? y) => y == null || y >= 60 ? '60+' : '${y.round()}';
+
+/// Display values of one mindset check: the short headline figure and a few key numbers.
+extension MetricResultView on MetricResult {
+  /// "52% kept", "0.7 months", "61/100" — '' when not available.
+  String get keyValue {
+    if (!available) return '';
+    final r = this;
+    return switch (r) {
+      SavingsRateResult(:final rate) => rate == null ? '' : '${pct(rate)} kept',
+      RunwayResult(:final coreRunway) => _months(coreRunway),
+      RoomForErrorResult(:final score) => score == null ? '' : '$score/100',
+      LifestyleCreepResult(:final spendGrowth) => 'Spending ${_signedPct(spendGrowth)}',
+      WantsDriftResult(:final recent) => recent == null ? '' : 'Wants ${pct(recent)}',
+      EnoughResult(:final enough, :final stableNoRaise, :final cvSpend) =>
+        enough ? 'Enough' : (stableNoRaise ? 'Steady' : (cvSpend == null ? '' : '±${pct(cvSpend)}')),
+      ImpulseResult(:final impulseDays) => _n(impulseDays.length, 'impulse day'),
+      IncomeConcentrationResult(:final topShare) => topShare == null ? '' : 'Top ${pct(topShare)}',
+      PayYourselfFirstResult(:final streak) => '$streak-month streak',
+      DebtPressureResult(:final payTotal) => payTotal == 0 ? 'No debts' : 'Owe ${inrShort(payTotal)}',
+      CompoundingResult(:final currentRun) => '$currentRun-month run',
+      ConsciousSplitResult(:final needPct) => needPct == null ? '' : 'Needs ${pct(needPct)}',
+      BarbellResult(:final growthShare) => growthShare == null ? '' : 'Growth ${pct(growthShare)}',
+      WealthScoreResult(:final score) => score == null ? '' : '$score/100',
+      _ => '',
+    };
+  }
+
+  /// 2–4 labelled figures for "Your numbers".
+  List<(String, String)> get numbers {
+    if (!available) return const [];
+    final r = this;
+    return switch (r) {
+      SavingsRateResult() => [
+          ('Kept of income', r.rate == null ? '—' : pct(r.rate!)),
+          ('Income, ${_n(r.months, 'month')}', inr(r.income)),
+          ('Spent, ${_n(r.months, 'month')}', inr(r.spent)),
+          ('Years to freedom', '${_yearsText(r.classicYears)}–${_yearsText(r.conservativeYears)} years'),
+        ],
+      RunwayResult() => [
+          ('Safe money minus what you owe', inr(r.coreBuffer)),
+          ('Essentials per month', inr(r.needMonthly)),
+          ('Essentials covered', _months(r.coreRunway)),
+          ('All spending, incl. growth', _months(r.fullRunway)),
+        ],
+      RoomForErrorResult() => [
+          ('Runway', '${r.runwayPts.round()} of 45'),
+          ('Savings', '${r.savingsPts.round()} of 25'),
+          ('Low debt', '${r.debtPts.round()} of 20'),
+          ('Income', '${r.incomePts.round()} of 10'),
+        ],
+      LifestyleCreepResult() => [
+          ('Spending per month', '${inr(r.spendPrior)} → ${inr(r.spendRecent)}'),
+          ('Income per month', '${inr(r.incomePrior)} → ${inr(r.incomeRecent)}'),
+          ('Change in spending', _signedPct(r.spendGrowth)),
+          ('Change in income', _signedPct(r.incomeGrowth)),
+        ],
+      WantsDriftResult() => [
+          ('Wants, recent', r.recent == null ? '—' : '${pct(r.recent!)} of spending'),
+          ('Wants, usual', r.baseline == null ? '—' : '${pct(r.baseline!)} of spending'),
+          ('Wants of income', r.wantsOfIncome == null ? '—' : pct(r.wantsOfIncome!)),
+          if (r.newNormal.isNotEmpty) ('Over budget 3 months', r.newNormal.join(', ')),
+        ],
+      EnoughResult() => [
+          ('Months compared', '${r.months}'),
+          ('Spending swings', r.cvSpend == null ? '—' : '±${pct(r.cvSpend!)}'),
+          ('Income up, lifestyle steady', r.enough ? 'Yes' : 'No'),
+        ],
+      ImpulseResult() => [
+          ('Logged days', '${r.loggedDays}'),
+          ('Usual day', inr(r.median)),
+          ('Impulse days', '${r.impulseDays.length}${r.impulseShare == null ? '' : ' · ${pct(r.impulseShare!)} of spending'}'),
+          if (r.tailDays.isNotEmpty) ('Big essentials days', '${r.tailDays.length}'),
+        ],
+      IncomeConcentrationResult() => [
+          ('Main source', '${r.topSource}${r.topShare == null ? '' : ' · ${pct(r.topShare!)}'}'),
+          if (r.sideSource.isNotEmpty) ('Next source', '${r.sideSource} · ${pct(r.shares[r.sideSource] ?? 0)}'),
+          ('Main source covers essentials + investing', r.covers ? 'Yes' : 'No'),
+        ],
+      PayYourselfFirstResult() => [
+          ('Current streak', _n(r.streak, 'month')),
+          ('Last 6 months', r.rate6 == null ? '—' : '${(r.rate6! * 6).round()} of 6'),
+          ('Payday', 'Day ${r.payday}'),
+          ('Goal, half by day ${r.payday + 6}', inr(r.goal)),
+        ],
+      DebtPressureResult() => [
+          ('Fixed payments of income', r.foir == null ? '—' : pct(r.foir!)),
+          ('You owe', inr(r.payTotal)),
+          ('Owed to you', inr(r.recTotal)),
+          if (r.recAged > 0) ('Owed for over 3 months', inr(r.recAged)),
+        ],
+      CompoundingResult() => [
+          ('Current run', _n(r.currentRun, 'month')),
+          ('Longest run', _n(r.longestRun, 'month')),
+          ('Months with investing', r.consistency == null ? '—' : pct(r.consistency!)),
+          ('Gaps', '${r.interruptions}'),
+        ],
+      ConsciousSplitResult() => [
+          ('Needs', r.needPct == null ? '—' : '${pct(r.needPct!)} of income'),
+          ('Wants', r.wantPct == null ? '—' : '${pct(r.wantPct!)} of income'),
+          ('Kept', r.keptPct == null ? '—' : '${pct(r.keptPct!)} of income'),
+          ('Invested', r.investedPct == null ? '—' : '${pct(r.investedPct!)} of income'),
+        ],
+      BarbellResult() => [
+          ('Total invested', inr(r.total)),
+          ('Safe and locked', r.safeShare == null ? '—' : pct(r.safeShare!)),
+          ('Growth', r.growthShare == null ? '—' : pct(r.growthShare!)),
+          if (r.topCat.isNotEmpty) ('Largest category', '${r.topCat} · ${pct(r.topCatShare ?? 0)}'),
+        ],
+      _ => const [],
+    };
+  }
+
+  /// The source as a full link, for selectable text.
+  String get sourceLink {
+    final s = why.source;
+    return s.startsWith('docs/') ? s : 'https://$s';
+  }
+}
+
+extension WealthScoreView on WealthScoreResult {
+  /// "Up 4 since last month" / "Down 2 …" / "Same as last month"; null when unknown.
+  String? get deltaText => delta == null
+      ? null
+      : delta! > 0
+          ? 'Up $delta since last month'
+          : delta! < 0
+              ? 'Down ${-delta!} since last month'
+              : 'Same as last month';
+
+  /// Shown instead of the score while there is not enough data.
+  String get waitText => monthsToScore > 0
+      ? 'Score appears after $monthsToScore more ${monthsToScore == 1 ? 'month' : 'months'} of logging.'
+      : note;
+}
+
+extension ScoreComponentView on ScoreComponent {
+  /// "65/100", or "Not enough data".
+  String get figures => sub == null ? 'Not enough data' : '${sub!.round()}/100';
+}
+
+extension MindsetViewModel on AppController {
+  /// A1–A13 in spec order (the score, A14, has its own card).
+  List<MetricResult> get mindsetChecks => mindset.all.where((r) => r.metric != MindsetMetric.wealthScore).toList();
 }

@@ -1,16 +1,27 @@
-/// Category definitions. Expense categories are created by the user (stored in the
-/// database as [BudgetCategory]); only income/investment lists and suggestions live here.
+/// Master data (like Frappe DocTypes) that entries link to. All are user-created
+/// records ([BudgetCategory]); the lists in [Categories] are only one-tap suggestions.
 enum Need { need, want }
+
+/// Which master list a record belongs to (the "DocType" a link field points at).
+enum MasterType { expense, income, investment }
+
+extension MasterTypeX on MasterType {
+  /// Singular label used by link fields: "Create a new Category".
+  String get label => const ['Category', 'Income source', 'Investment type'][index];
+}
 
 /// How quickly invested money can be reached in an emergency (spec §2.3).
 /// liquid: safe and at hand · growth: sellable but volatile · locked: long lock-in.
 enum Liquidity { liquid, growth, locked }
 
-/// A user-created expense category with its Need/Want tag.
+/// One master record: an expense category (with Need/Want), an income source or an
+/// investment type (with its [liquidity]). Names are unique per [type], ignoring case.
 class BudgetCategory {
   final int? id;
+  final MasterType type;
   final String name;
-  final Need kind;
+  final Need kind; // meaningful for expense categories only
+  final Liquidity? liquidity; // investment types only
   final bool archived; // hidden from pickers; history keeps it
 
   /// A fixed obligation (EMI, loan repayment, rent if the user chooses).
@@ -19,31 +30,40 @@ class BudgetCategory {
 
   const BudgetCategory({
     this.id,
+    this.type = MasterType.expense,
     required this.name,
-    required this.kind,
+    this.kind = Need.want,
+    this.liquidity,
     this.archived = false,
     this.isObligation = false,
   });
 
-  BudgetCategory copyWith({String? name, Need? kind, bool? archived, bool? isObligation}) => BudgetCategory(
+  BudgetCategory copyWith({String? name, Need? kind, Liquidity? liquidity, bool? archived, bool? isObligation}) =>
+      BudgetCategory(
         id: id,
+        type: type,
         name: name ?? this.name,
         kind: kind ?? this.kind,
+        liquidity: liquidity ?? this.liquidity,
         archived: archived ?? this.archived,
         isObligation: isObligation ?? this.isObligation,
       );
 
   Map<String, Object?> toMap() => {
         'id': id,
+        'type': type.name,
         'name': name,
         'kind': kind.name,
+        'liquidity': liquidity?.name,
         'archived': archived ? 1 : 0,
         'obligation': isObligation ? 1 : 0,
       };
   factory BudgetCategory.fromMap(Map<String, Object?> m) => BudgetCategory(
         id: m['id'] as int?,
+        type: MasterType.values.byName(m['type'] as String? ?? 'expense'),
         name: m['name'] as String,
         kind: Need.values.byName(m['kind'] as String),
+        liquidity: m['liquidity'] == null ? null : Liquidity.values.byName(m['liquidity'] as String),
         archived: (m['archived'] as int? ?? 0) == 1,
         isObligation: (m['obligation'] as int? ?? 0) == 1,
       );
@@ -65,8 +85,10 @@ class Categories {
     ('Subscriptions', Need.want),
   ];
 
+  /// Suggested income sources (one tap creates the master record).
   static const income = ['Salary', 'AU', 'Business', 'Gift', 'Family', 'Other'];
 
+  /// Suggested investment types; their default liquidity is [investmentLiquidity].
   static const investment = [
     'Mutual fund SIP',
     'Emergency fund',
@@ -93,7 +115,8 @@ class Categories {
     'Other': Liquidity.growth,
   };
 
-  /// Liquidity of an investment category; unknown names count as growth (like "Other").
+  /// Default liquidity for a suggested investment type; unknown names count as growth.
+  /// Real values come from each investment-type record ([BudgetCategory.liquidity]).
   static Liquidity liquidityOf(String? category) => investmentLiquidity[category] ?? Liquidity.growth;
 
   static const maxNameLength = 30;
@@ -109,7 +132,8 @@ class Categories {
 /// Thrown when a category name is already used (names are case-insensitive).
 class DuplicateCategoryError implements Exception {
   final String name;
-  const DuplicateCategoryError(this.name);
+  final MasterType type;
+  const DuplicateCategoryError(this.name, [this.type = MasterType.expense]);
   @override
-  String toString() => 'A category called "$name" already exists';
+  String toString() => 'A ${type.label.toLowerCase()} called "$name" already exists';
 }

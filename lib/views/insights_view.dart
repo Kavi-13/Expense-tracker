@@ -7,8 +7,11 @@ import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/insights.dart';
+import 'dashboard_view.dart';
 import 'people_view.dart';
 import 'widgets/common.dart';
+import 'widgets/mindset_metric_card.dart';
+import 'widgets/mindset_score_card.dart';
 
 /// Rule-based notes on the viewed month, most urgent first.
 class InsightsView extends StatelessWidget {
@@ -27,6 +30,16 @@ class InsightsView extends StatelessWidget {
     }
   }
 
+  Future<void> _pickPayday(BuildContext context, AppController app) async {
+    final d = await showPaydayPicker(context, app.payday);
+    if (d != null) await app.setPayday(d);
+  }
+
+  void _seeAllChecks(BuildContext context) {
+    DashboardView.section.value = 1;
+    context.read<NavController>().go(AppTab.dashboard);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
@@ -41,12 +54,26 @@ class InsightsView extends StatelessWidget {
           const Text('Insights'),
           Text(subtitle, style: AppText.label),
         ]),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpace.sm),
+            child: Tooltip(
+              message: 'Used to check if you invest before spending',
+              child: ActionChip(
+                avatar: Icon(Icons.event_outlined, size: 16, color: AppColors.textSoft),
+                label: Text('Payday: ${app.payday}'),
+                onPressed: () => _pickPayday(context, app),
+              ),
+            ),
+          ),
+        ],
       ),
       body: ScreenList(
         onRefresh: app.load,
         children: app.insights.isEmpty
             ? const [EmptyNote('Add a few days of entries to see insights.')]
             : [
+                MindsetScoreCard(score: app.mindset.score, compact: true, onMore: () => _seeAllChecks(context)),
                 AppCard(
                   highlight: true,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -67,16 +94,28 @@ class InsightsView extends StatelessWidget {
                       Text(i.title, style: AppText.cardTitle),
                       const SizedBox(height: AppSpace.xs),
                       Text(i.body, style: AppText.body),
-                      if (i.actionLabel.isNotEmpty) ...[
+                      if (i.why.isNotEmpty || i.actionLabel.isNotEmpty) ...[
                         const SizedBox(height: AppSpace.md),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
-                          onPressed: () => _act(context, i.action),
-                          child: Text(i.actionLabel),
+                        WhyExpander(
+                          i.why,
+                          action: i.actionLabel.isEmpty
+                              ? null
+                              : OutlinedButton(
+                                  style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
+                                  onPressed: () => _act(context, i.action),
+                                  child: Text(i.actionLabel),
+                                ),
                         ),
                       ],
                     ]),
                   ),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => _seeAllChecks(context),
+                    icon: const Icon(Icons.insights_outlined, size: 18),
+                    label: const Text('See all 14 checks in Dashboard'),
+                  ),
+                ),
               ],
       ),
     );

@@ -25,7 +25,11 @@ class BulkEntryController extends ChangeNotifier {
 
   DateTime get month => app.month;
   int get daysInThisMonth => daysInMonth(month);
-  List<String> get categories => kind == EntryKind.income ? Categories.income : app.activeCategoryNames;
+  /// Income sources the user has created; "Salary" is offered (and created on save) if missing.
+  List<String> get categories {
+    final names = app.activeMasterNames(kind == EntryKind.income ? MasterType.income : MasterType.expense);
+    return names.contains(category) ? names : [category, ...names];
+  }
 
   int? get amount => parsePaise(amountText);
   int get firstDay => range == SplitRange.wholeMonth ? 1 : fromDay.clamp(1, daysInThisMonth);
@@ -72,6 +76,8 @@ class BulkEntryController extends ChangeNotifier {
   /// Saves the split (replacing [sameBatches]). Returns the number of entries, or null if invalid.
   Future<int?> save() async {
     if (!canSave) return null;
+    await app.ensureMaster(kind == EntryKind.income ? MasterType.income : MasterType.expense, category);
+    if (_disposed) return null;
     final entries = BulkSplit.entries(
       totalPaise: amount!,
       month: month,

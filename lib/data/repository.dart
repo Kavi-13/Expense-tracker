@@ -20,12 +20,14 @@ abstract class BudgetRepository {
 
   Future<List<Person>> people();
 
-  // ---- user-created expense categories ----
-  /// All categories, archived included, ordered by name.
+  // ---- master data: expense categories, income sources, investment types ----
+  /// All master records of every type, archived included, ordered by name.
   Future<List<BudgetCategory>> categories();
 
-  /// Creates a category. Throws [DuplicateCategoryError] if the name exists (case-insensitive).
-  Future<BudgetCategory> addCategory(String name, Need kind);
+  /// Creates a master record. Names are unique per [type], ignoring case:
+  /// throws [DuplicateCategoryError] on a clash.
+  Future<BudgetCategory> addCategory(String name, Need kind,
+      {MasterType type = MasterType.expense, Liquidity? liquidity});
 
   /// Renames / re-tags a category (Need/Want, archived, isObligation). A rename also
   /// updates past entries and budgets in one transaction. Throws [DuplicateCategoryError] on a name clash.

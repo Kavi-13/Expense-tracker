@@ -38,13 +38,14 @@ class InvestmentPosition {
 
   int get total => liquid + growth + locked;
 
-  factory InvestmentPosition.of(Iterable<Entry> investments) {
+  factory InvestmentPosition.of(Iterable<Entry> investments, [Liquidity Function(String)? liquidityOf]) {
+    final classOf = liquidityOf ?? Categories.liquidityOf;
     final m = <String, int>{};
     var liquid = 0, growth = 0, locked = 0;
     for (final e in investments) {
       final c = e.category ?? 'Other';
       m[c] = (m[c] ?? 0) + e.amountPaise;
-      switch (Categories.liquidityOf(c)) {
+      switch (classOf(c)) {
         case Liquidity.liquid:
           liquid += e.amountPaise;
         case Liquidity.growth:
@@ -85,7 +86,10 @@ class MindsetHistory {
   final List<Entry> _entries;
 
   MindsetHistory._(this.asOf, this.months, this.categoryKinds, this.obligationCategories, this.investments,
-      this.ledger, this.investGoal, this.payday, this._entries);
+      this.ledger, this.investGoal, this.payday, this._entries, this.liquidityByCategory);
+
+  /// Investment type → liquidity, from the user's investment-type records.
+  final Map<String, Liquidity> liquidityByCategory;
 
   /// [entries] should cover at least the [monthCount] calendar months ending at
   /// [asOf] (all kinds). [budgets] is monthKey → category → paise.
@@ -103,7 +107,12 @@ class MindsetHistory {
   }) {
     final day = dateOnly(asOf);
     final last = dayKey(day);
-    final kinds = {for (final c in categories) c.name: c.kind};
+    final expense = categories.where((c) => c.type == MasterType.expense).toList();
+    final kinds = {for (final c in expense) c.name: c.kind};
+    final liquidity = {
+      for (final c in categories)
+        if (c.type == MasterType.investment && c.liquidity != null) c.name: c.liquidity!,
+    };
     final inRange = entries.where((e) => e.day <= last).toList();
     final months = <MonthSummary>[
       for (var i = monthCount - 1; i >= 0; i--)
@@ -124,13 +133,14 @@ class MindsetHistory {
       day,
       months,
       kinds,
-      {for (final c in categories) if (c.isObligation) c.name},
+      {for (final c in expense) if (c.isObligation) c.name},
       [...investments.where((e) => e.kind == EntryKind.investment && e.day <= last)]
         ..sort((a, b) => a.day.compareTo(b.day)),
       ledger,
       investGoal,
       payday.clamp(1, 31),
       inRange,
+      liquidity,
     );
   }
 
@@ -164,7 +174,10 @@ class MindsetHistory {
 
   // ---- investments ----
 
-  late final InvestmentPosition position = InvestmentPosition.of(investments);
+  late final InvestmentPosition position = InvestmentPosition.of(investments, liquidityOf);
+
+  /// Liquidity of an investment type: the user's record, else the suggestion default.
+  Liquidity liquidityOf(String category) => liquidityByCategory[category] ?? Categories.liquidityOf(category);
 
   /// Calendar months from the first investment month to [asOf]'s month (empty if never invested).
   late final List<InvestMonth> investMonths = () {

@@ -55,6 +55,38 @@ extension MindsetMetricX on MindsetMetric {
         'Wealth mindset score',
       ][index];
 
+  /// How it is calculated, in plain words (1–2 sentences, from the spec).
+  String get method => const [
+        'Adds up your income and spending over the last 3 complete months and shows the share you did not spend. '
+            'Years to freedom estimate how long that saving takes to cover 25 to 30 years of your current spending.',
+        'Takes the money you have put into safe, easy-to-withdraw investments, subtracts what you owe, '
+            'and divides it by what your essentials cost in an average month.',
+        'Combines four cushions into one score out of 100: months of runway (45), savings rate (25), '
+            'low debt (20) and income from more than one place (10).',
+        'Compares your average monthly income and spending in your older months with your recent ones. '
+            'It flags spending that grows clearly faster than income, ignoring changes under ₹1,000 a month.',
+        'Looks at what share of your spending went to Wants in the last 2 months against your usual share, '
+            'and at Want budgets that went over 3 months in a row.',
+        'Checks whether your income went up while monthly spending stayed close to where it was, '
+            'and how steady your spending has been across the last 6 months.',
+        'Looks at the last 60 days you logged and finds days far above your usual day. '
+            'Big days that were mostly Wants count as impulse days; big days of essentials do not.',
+        'Shows what share of the last 6 months of income came from each source, '
+            'and whether your main source alone covers essentials plus investing.',
+        'Checks each month whether you invested at least half your goal within a week of payday, '
+            'and counts how many months in a row you did.',
+        'Compares fixed payments like EMIs with your monthly income, and totals what you owe and what others owe you, '
+            'including how long it has been open.',
+        'Counts the months you invested something since your first investment, '
+            'and the longest and current run of months without a gap.',
+        'Splits the last 3 months of income into Needs, Wants and what you kept, '
+            'and compares each with a balanced plan: Needs up to 60%, Wants 20–35%, kept 20% or more.',
+        'Groups everything you have invested into safe money, locked savings and growth, '
+            'and checks that the safe base comes first and no single category holds almost everything.',
+        'A weighted average of eight habit scores built from the checks above. '
+            'It uses only what you logged, never market prices, and leaves out checks without enough data.',
+      ][index];
+
   MindsetPrinciple get principle => const [
         MindsetPrinciple('Morgan Housel, Mr Money Mustache', 'Your savings rate matters more than returns or income',
             'mrmoneymustache.com/2012/01/13/the-shockingly-simple-math-behind-early-retirement/'),

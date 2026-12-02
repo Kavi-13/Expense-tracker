@@ -65,13 +65,20 @@ class MemoryRepository implements BudgetRepository {
   Future<List<BudgetCategory>> categories() async =>
       [..._categories]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  bool _taken(String name, {int? exceptId}) =>
-      _categories.any((c) => c.id != exceptId && c.name.toLowerCase() == name.toLowerCase());
+  bool _taken(String name, MasterType type, {int? exceptId}) => _categories
+      .any((c) => c.id != exceptId && c.type == type && c.name.toLowerCase() == name.toLowerCase());
+
+  static EntryKind _entryKindOf(MasterType t) => switch (t) {
+        MasterType.expense => EntryKind.expense,
+        MasterType.income => EntryKind.income,
+        MasterType.investment => EntryKind.investment,
+      };
 
   @override
-  Future<BudgetCategory> addCategory(String name, Need kind) async {
-    if (_taken(name)) throw DuplicateCategoryError(name);
-    final c = BudgetCategory(id: _nextCategory++, name: name, kind: kind);
+  Future<BudgetCategory> addCategory(String name, Need kind,
+      {MasterType type = MasterType.expense, Liquidity? liquidity}) async {
+    if (_taken(name, type)) throw DuplicateCategoryError(name, type);
+    final c = BudgetCategory(id: _nextCategory++, type: type, name: name, kind: kind, liquidity: liquidity);
     _categories.add(c);
     return c;
   }
@@ -80,19 +87,24 @@ class MemoryRepository implements BudgetRepository {
   Future<void> updateCategory(BudgetCategory c) async {
     final i = _categories.indexWhere((x) => x.id == c.id);
     if (i < 0) throw StateError('No category with id ${c.id}');
-    if (_taken(c.name, exceptId: c.id)) throw DuplicateCategoryError(c.name);
+    final type = _categories[i].type; // fixed at creation
+    if (_taken(c.name, type, exceptId: c.id)) throw DuplicateCategoryError(c.name, type);
     final oldName = _categories[i].name;
-    _categories[i] = c;
+    _categories[i] = BudgetCategory(
+        id: c.id, type: type, name: c.name, kind: c.kind, liquidity: c.liquidity,
+        archived: c.archived, isObligation: c.isObligation);
     if (oldName != c.name) {
       for (var j = 0; j < _entries.length; j++) {
         final e = _entries[j];
-        if (e.kind == EntryKind.expense && e.category == oldName) {
+        if (e.kind == _entryKindOf(type) && e.category == oldName) {
           _entries[j] = e.copyWith(category: c.name);
         }
       }
-      for (final m in _budgets.values) {
-        final v = m.remove(oldName);
-        if (v != null) m[c.name] = v;
+      if (type == MasterType.expense) {
+        for (final m in _budgets.values) {
+          final v = m.remove(oldName);
+          if (v != null) m[c.name] = v;
+        }
       }
     }
   }

@@ -90,7 +90,17 @@ class BarChart extends StatelessWidget {
       if (showLabels) ...[
         const SizedBox(height: 6),
         Row(children: [
-          for (final g in groups) Expanded(child: Text(g.label, textAlign: TextAlign.center, style: AppText.label)),
+          // Labels never wrap: a wide label ("29") on a narrow slot overflows evenly to both sides.
+          for (final g in groups)
+            Expanded(
+              child: SizedBox(
+                height: 16,
+                child: OverflowBox(
+                  maxWidth: double.infinity,
+                  child: Text(g.label, maxLines: 1, softWrap: false, textAlign: TextAlign.center, style: AppText.label),
+                ),
+              ),
+            ),
         ]),
       ],
     ]);

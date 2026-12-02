@@ -885,7 +885,7 @@ class MindsetMetrics {
     final growthCats = <String>{};
     for (final m in last3) {
       m.byCategory.forEach((c, v) {
-        switch (Categories.liquidityOf(c)) {
+        switch (h.liquidityOf(c)) {
           case Liquidity.growth:
             growth3 += v;
             growthCats.add(c);

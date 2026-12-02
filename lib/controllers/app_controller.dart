@@ -36,8 +36,11 @@ class AppController extends ChangeNotifier {
   /// The viewed month's limits (category → paise). Each month has its own.
   Map<String, int> budgets = {};
 
-  /// All user-created expense categories, archived included.
-  List<BudgetCategory> categories = [];
+  /// All master records (expense categories, income sources, investment types), archived included.
+  List<BudgetCategory> masters = [];
+
+  /// Expense categories only, archived included.
+  List<BudgetCategory> get categories => mastersOf(MasterType.expense);
 
   /// Latest earlier month that has budgets (to offer "Copy from …"), or null.
   DateTime? previousBudgetMonth;
@@ -100,7 +103,7 @@ class AppController extends ChangeNotifier {
     budgets = Map.of(_budgetHistory[monthKey(m)] ?? const {});
     _noSpend = results[5] as Set<int>;
     investGoal = results[6] as int;
-    categories = results[7] as List<BudgetCategory>;
+    masters = results[7] as List<BudgetCategory>;
     final prev = results[8] as int?;
     previousBudgetMonth = prev == null ? null : fromMonthKey(prev);
     payday = results[9] as int;
@@ -180,7 +183,7 @@ class AppController extends ChangeNotifier {
       entries: _trendEntries,
       noSpendDays: _noSpend,
       budgets: _budgetHistory,
-      categories: categories,
+      categories: masters,
       investments: _investments,
       ledger: ledgerAsOf,
       investGoal: investGoal,
@@ -259,24 +262,42 @@ class AppController extends ChangeNotifier {
     await load();
   }
 
-  // ---- categories (user-created) ----
+  // ---- master data (user-created, like Frappe link targets) ----
 
-  List<BudgetCategory> get activeCategories => categories.where((c) => !c.archived).toList();
-  List<String> get activeCategoryNames => [for (final c in activeCategories) c.name];
-  BudgetCategory? categoryNamed(String name) =>
-      categories.where((c) => c.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+  /// Entries loaded for the last 14 months (for "recently used" ordering in link fields).
+  List<Entry> get loadedEntries => _trendEntries;
 
-  /// Creates a category. Throws [ArgumentError] for an empty/too-long name and
-  /// [DuplicateCategoryError] when the name is taken. Returns the saved category.
-  Future<BudgetCategory> addCategory(String name, Need kind) async {
+  List<BudgetCategory> mastersOf(MasterType t) => masters.where((c) => c.type == t).toList();
+  List<BudgetCategory> activeMastersOf(MasterType t) => masters.where((c) => c.type == t && !c.archived).toList();
+  List<String> activeMasterNames(MasterType t) => [for (final c in activeMastersOf(t)) c.name];
+  BudgetCategory? masterNamed(MasterType t, String name) =>
+      masters.where((c) => c.type == t && c.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+
+  List<BudgetCategory> get activeCategories => activeMastersOf(MasterType.expense);
+  List<String> get activeCategoryNames => activeMasterNames(MasterType.expense);
+  BudgetCategory? categoryNamed(String name) => masterNamed(MasterType.expense, name);
+
+  /// Creates a master record (default: an expense category). Throws [ArgumentError] for an
+  /// empty/too-long name and [DuplicateCategoryError] when the name is taken in that type.
+  /// Investment types without a [liquidity] get the suggestion default.
+  Future<BudgetCategory> addCategory(String name, Need kind,
+      {MasterType type = MasterType.expense, Liquidity? liquidity}) async {
     final clean = Categories.cleanName(name);
     if (clean == null) throw ArgumentError('Name must be 1–${Categories.maxNameLength} characters');
-    final c = await repo.addCategory(clean, kind);
+    final c = await repo.addCategory(clean, kind,
+        type: type,
+        liquidity: type == MasterType.investment ? (liquidity ?? Categories.liquidityOf(clean)) : null);
     await load();
     return c;
   }
 
-  /// Rename, re-tag or archive/unarchive. A rename carries past entries and budgets along.
+  /// Returns the record named [name] of type [t], creating it if missing (used where a
+  /// default like "Salary" is offered before the user has created it).
+  Future<BudgetCategory> ensureMaster(MasterType t, String name) async =>
+      masterNamed(t, name) ?? await addCategory(name, Need.want, type: t);
+
+  /// Rename, re-tag or archive/unarchive any master record. A rename carries past
+  /// entries (and, for expense categories, budgets) along.
   Future<void> updateCategory(BudgetCategory c) async {
     final clean = Categories.cleanName(c.name);
     if (clean == null) throw ArgumentError('Name must be 1–${Categories.maxNameLength} characters');

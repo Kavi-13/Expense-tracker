@@ -10,7 +10,7 @@ class SqfliteRepository implements BudgetRepository {
   final Database _db;
   SqfliteRepository._(this._db);
 
-  static const schemaVersion = 4;
+  static const schemaVersion = 5;
 
   /// [now] decides which month old (v1, month-less) budgets are moved into.
   static Future<SqfliteRepository> open({String name = 'budget.db', DateTime? now}) async {
@@ -35,6 +35,7 @@ class SqfliteRepository implements BudgetRepository {
         await db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL)');
         await _createV2Tables(db);
         await _addV4Columns(db);
+        await _migrateToV5(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
@@ -43,6 +44,7 @@ class SqfliteRepository implements BudgetRepository {
           await db.execute('CREATE INDEX idx_entries_batch ON entries(batch_id)');
         }
         if (from < 4) await _addV4Columns(db);
+        if (from < 5) await _migrateToV5(db);
       },
     );
     return SqfliteRepository._(db);
@@ -64,6 +66,49 @@ class SqfliteRepository implements BudgetRepository {
   /// v4: expense categories can be marked as fixed obligations (EMI, loan) for FOIR.
   static Future<void> _addV4Columns(DatabaseExecutor db) =>
       db.execute('ALTER TABLE categories ADD COLUMN obligation INTEGER NOT NULL DEFAULT 0');
+
+  /// v5: categories become typed master data (expense / income / investment), names
+  /// unique per type. Income sources and investment types already used in entries
+  /// become records, so every old entry stays linked.
+  static Future<void> _migrateToV5(Database db) => db.transaction((txn) async {
+        await txn.execute('''CREATE TABLE categories_v5(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          type TEXT NOT NULL DEFAULT 'expense',
+          name TEXT NOT NULL COLLATE NOCASE,
+          kind TEXT NOT NULL,
+          liquidity TEXT,
+          archived INTEGER NOT NULL DEFAULT 0,
+          obligation INTEGER NOT NULL DEFAULT 0,
+          UNIQUE(type, name))''');
+        await txn.execute('INSERT INTO categories_v5(id, type, name, kind, archived, obligation) '
+            "SELECT id, 'expense', name, kind, archived, obligation FROM categories");
+        await txn.execute('DROP TABLE categories');
+        await txn.execute('ALTER TABLE categories_v5 RENAME TO categories');
+        for (final (kind, type) in const [('income', MasterType.income), ('investment', MasterType.investment)]) {
+          final used = await txn.rawQuery(
+              'SELECT DISTINCT category FROM entries WHERE kind = ? AND category IS NOT NULL', [kind]);
+          for (final r in used) {
+            final name = r['category'] as String;
+            await txn.insert(
+              'categories',
+              {
+                'type': type.name,
+                'name': name,
+                'kind': Need.want.name,
+                'liquidity': type == MasterType.investment ? Categories.liquidityOf(name).name : null,
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore,
+            );
+          }
+        }
+      });
+
+  /// Entry kinds whose `category` column holds names of this master type.
+  static String _entryKindOf(MasterType t) => switch (t) {
+        MasterType.expense => 'expense',
+        MasterType.income => 'income',
+        MasterType.investment => 'investment',
+      };
 
   /// v1 had fixed categories and one budget per category with no month.
   /// Keep every category the user actually used, and move old limits into [currentMonth].
@@ -144,12 +189,14 @@ class SqfliteRepository implements BudgetRepository {
       (await _db.query('categories', orderBy: 'name COLLATE NOCASE')).map(BudgetCategory.fromMap).toList();
 
   @override
-  Future<BudgetCategory> addCategory(String name, Need kind) async {
+  Future<BudgetCategory> addCategory(String name, Need kind,
+      {MasterType type = MasterType.expense, Liquidity? liquidity}) async {
+    final c = BudgetCategory(type: type, name: name, kind: kind, liquidity: liquidity);
     try {
-      final id = await _db.insert('categories', {'name': name, 'kind': kind.name, 'archived': 0});
-      return BudgetCategory(id: id, name: name, kind: kind);
+      final id = await _db.insert('categories', c.toMap()..remove('id'));
+      return BudgetCategory(id: id, type: type, name: name, kind: kind, liquidity: liquidity);
     } on DatabaseException catch (e) {
-      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(name);
+      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(name, type);
       rethrow;
     }
   }
@@ -161,15 +208,20 @@ class SqfliteRepository implements BudgetRepository {
         final old = (await txn.query('categories', where: 'id = ?', whereArgs: [c.id])).firstOrNull;
         if (old == null) throw StateError('No category with id ${c.id}');
         final oldName = old['name'] as String;
-        await txn.update('categories', c.toMap()..remove('id'), where: 'id = ?', whereArgs: [c.id]);
+        final type = MasterType.values.byName(old['type'] as String? ?? 'expense');
+        // the type is fixed at creation
+        await txn.update('categories', (c.toMap()..remove('id'))..['type'] = type.name,
+            where: 'id = ?', whereArgs: [c.id]);
         if (oldName != c.name) {
           await txn.update('entries', {'category': c.name},
-              where: "kind = 'expense' AND category = ?", whereArgs: [oldName]);
-          await txn.update('budgets', {'category': c.name}, where: 'category = ?', whereArgs: [oldName]);
+              where: 'kind = ? AND category = ?', whereArgs: [_entryKindOf(type), oldName]);
+          if (type == MasterType.expense) {
+            await txn.update('budgets', {'category': c.name}, where: 'category = ?', whereArgs: [oldName]);
+          }
         }
       });
     } on DatabaseException catch (e) {
-      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(c.name);
+      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(c.name, c.type);
       rethrow;
     }
   }
