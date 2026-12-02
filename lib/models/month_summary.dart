@@ -20,6 +20,11 @@ class MonthSummary {
 
   late final Map<String, int> spentByCategory = _groupBy(EntryKind.expense);
   late final Map<String, int> incomeByCategory = _groupBy(EntryKind.income);
+  late final Map<String, int> investedByCategory = _groupBy(EntryKind.investment);
+
+  /// Spend in Need / Want categories (unknown categories count as Want).
+  late final int needSpent = _needSpend(Need.need);
+  late final int wantSpent = _needSpend(Need.want);
 
   /// day-of-month → spent that day.
   late final Map<int, int> dailySpent = () {
@@ -78,8 +83,8 @@ class MonthSummary {
   int get pacePerDay => budgetTotal == 0 ? 0 : budgetTotal ~/ daysInThisMonth;
 
   double? get keptRatio => income == 0 ? null : (income - spent) / income;
-  double get needsRatio => income == 0 ? 0 : _needSpend(Need.need) / income;
-  double get wantsRatio => income == 0 ? 0 : _needSpend(Need.want) / income;
+  double get needsRatio => income == 0 ? 0 : needSpent / income;
+  double get wantsRatio => income == 0 ? 0 : wantSpent / income;
 
   int get averagePerLoggedDay {
     final days = loggedDayCount;

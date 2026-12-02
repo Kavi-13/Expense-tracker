@@ -101,6 +101,12 @@ class MemoryRepository implements BudgetRepository {
   Future<Map<String, int>> budgets(int monthKey) async => Map.of(_budgets[monthKey] ?? const {});
 
   @override
+  Future<Map<int, Map<String, int>>> budgetsBetween(int fromMonth, int toMonth) async => {
+        for (final e in _budgets.entries)
+          if (e.key >= fromMonth && e.key <= toMonth && e.value.isNotEmpty) e.key: Map.of(e.value),
+      };
+
+  @override
   Future<void> setBudget(int monthKey, String category, int limitPaise) async {
     final m = _budgets.putIfAbsent(monthKey, () => {});
     limitPaise <= 0 ? m.remove(category) : m[category] = limitPaise;

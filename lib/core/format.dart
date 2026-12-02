@@ -40,6 +40,12 @@ int? parsePaise(String text) {
 
 String pct(double ratio) => '${(ratio * 100).round()}%';
 
+/// Whole points of a ratio without the % sign (0.234 → "23"), for "{x} points" text.
+String points(double ratio) => '${(ratio * 100).round()}';
+
+/// One decimal, trailing ".0" dropped: 4.46 → "4.5", 3.0 → "3".
+String oneDecimal(double v) => _trim(v);
+
 final monthTitle = DateFormat('MMMM y');
 final dayTitle = DateFormat('EEE, d MMM');
 final dayShort = DateFormat('d MMM');

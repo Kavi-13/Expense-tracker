@@ -2,23 +2,50 @@
 /// database as [BudgetCategory]); only income/investment lists and suggestions live here.
 enum Need { need, want }
 
+/// How quickly invested money can be reached in an emergency (spec §2.3).
+/// liquid: safe and at hand · growth: sellable but volatile · locked: long lock-in.
+enum Liquidity { liquid, growth, locked }
+
 /// A user-created expense category with its Need/Want tag.
 class BudgetCategory {
   final int? id;
   final String name;
   final Need kind;
   final bool archived; // hidden from pickers; history keeps it
-  const BudgetCategory({this.id, required this.name, required this.kind, this.archived = false});
 
-  BudgetCategory copyWith({String? name, Need? kind, bool? archived}) =>
-      BudgetCategory(id: id, name: name ?? this.name, kind: kind ?? this.kind, archived: archived ?? this.archived);
+  /// A fixed obligation (EMI, loan repayment, rent if the user chooses).
+  /// Drives FOIR (A10) and is left out of impulse-day detection (A7).
+  final bool isObligation;
 
-  Map<String, Object?> toMap() => {'id': id, 'name': name, 'kind': kind.name, 'archived': archived ? 1 : 0};
+  const BudgetCategory({
+    this.id,
+    required this.name,
+    required this.kind,
+    this.archived = false,
+    this.isObligation = false,
+  });
+
+  BudgetCategory copyWith({String? name, Need? kind, bool? archived, bool? isObligation}) => BudgetCategory(
+        id: id,
+        name: name ?? this.name,
+        kind: kind ?? this.kind,
+        archived: archived ?? this.archived,
+        isObligation: isObligation ?? this.isObligation,
+      );
+
+  Map<String, Object?> toMap() => {
+        'id': id,
+        'name': name,
+        'kind': kind.name,
+        'archived': archived ? 1 : 0,
+        'obligation': isObligation ? 1 : 0,
+      };
   factory BudgetCategory.fromMap(Map<String, Object?> m) => BudgetCategory(
         id: m['id'] as int?,
         name: m['name'] as String,
         kind: Need.values.byName(m['kind'] as String),
         archived: (m['archived'] as int? ?? 0) == 1,
+        isObligation: (m['obligation'] as int? ?? 0) == 1,
       );
 }
 
@@ -52,6 +79,22 @@ class Categories {
   ];
 
   static const emergencyFund = 'Emergency fund';
+
+  /// Liquidity class of each investment category (spec §2.3). The single source
+  /// for the runway (A2) and barbell (A13) maths.
+  static const investmentLiquidity = <String, Liquidity>{
+    'Mutual fund SIP': Liquidity.growth,
+    'Emergency fund': Liquidity.liquid,
+    'Stocks': Liquidity.growth,
+    'PPF': Liquidity.locked,
+    'FD / RD': Liquidity.liquid,
+    'Digital gold': Liquidity.growth,
+    'NPS': Liquidity.locked,
+    'Other': Liquidity.growth,
+  };
+
+  /// Liquidity of an investment category; unknown names count as growth (like "Other").
+  static Liquidity liquidityOf(String? category) => investmentLiquidity[category] ?? Liquidity.growth;
 
   static const maxNameLength = 30;
 

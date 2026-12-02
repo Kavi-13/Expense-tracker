@@ -13,7 +13,39 @@ class Insight {
   final String body;
   final String actionLabel;
   final InsightAction action;
-  const Insight(this.level, this.title, this.body, {this.actionLabel = '', this.action = InsightAction.none});
+
+  /// Which rule produced it (see [InsightIds] and `MindsetMetric.id`). Used to
+  /// order and de-duplicate the feed.
+  final String id;
+
+  /// "Why this matters": the principle and thinker behind it. Empty for plain rules.
+  final String why;
+
+  const Insight(
+    this.level,
+    this.title,
+    this.body, {
+    this.actionLabel = '',
+    this.action = InsightAction.none,
+    this.id = '',
+    this.why = '',
+  });
+}
+
+/// Ids of the plain (pre-mindset) rules in [InsightEngine].
+class InsightIds {
+  InsightIds._();
+  static const incomeConcentration = 'income_concentration';
+  static const overspent = 'overspent';
+  static const weekday = 'weekday';
+  static const budgetsFull = 'budgets_full';
+  static const receivable = 'receivable';
+  static const receivablesSummary = 'receivables_summary';
+  static const missedDays = 'missed_days';
+  static const investGoalMet = 'invest_goal_met';
+  static const investGoalPending = 'invest_goal_pending';
+  static const keptTarget = 'kept_target';
+  static const noSpend = 'no_spend';
 }
 
 /// Plain rules over the user's own numbers. Runs on the phone; no AI, no network.
@@ -44,6 +76,7 @@ class InsightEngine {
           'One income carries ${pct(share)}',
           '${second.key} is ${pct(share)} of your income. ${top.key} alone (${inr(withoutIt)}) '
               '${withoutIt < need ? 'does not cover' : 'covers'} spending plus investing (${inr(need)}).',
+          id: InsightIds.incomeConcentration,
         ));
       }
     }
@@ -52,7 +85,8 @@ class InsightEngine {
     final kept = month.keptRatio;
     if (kept != null && kept < 0) {
       out.add(Insight(InsightLevel.risk, 'Spending is above income',
-          'You spent ${inr(month.spent)} against ${inr(month.income)} of income this month.'));
+          'You spent ${inr(month.spent)} against ${inr(month.income)} of income this month.',
+          id: InsightIds.overspent));
     }
 
     // 3. Expensive weekday.
@@ -87,6 +121,7 @@ class InsightEngine {
                 '$name made up ${pct(worstTotal / month.spent)} of the month.',
             actionLabel: 'See budgets',
             action: InsightAction.budgets,
+            id: InsightIds.weekday,
           ));
         }
       }
@@ -107,6 +142,7 @@ class InsightEngine {
         '${full.join('. ')}.',
         actionLabel: 'See budgets',
         action: InsightAction.budgets,
+        id: InsightIds.budgetsFull,
       ));
     }
 
@@ -121,6 +157,7 @@ class InsightEngine {
           '${inr(b.owesYou)} still open. Small, old loans are the ones that get forgotten.',
           actionLabel: 'See people',
           action: InsightAction.people,
+          id: InsightIds.receivable,
         ));
       }
     }
@@ -142,6 +179,7 @@ class InsightEngine {
             'Tap a red day on Home to fill it in.',
         actionLabel: 'Go to calendar',
         action: InsightAction.home,
+        id: InsightIds.missedDays,
       ));
     }
 
@@ -151,6 +189,7 @@ class InsightEngine {
         InsightLevel.win,
         investStreak > 1 ? 'Paid yourself first, $investStreak months running' : 'Paid yourself first',
         '${inr(investedThisMonth)} invested this month, against your ${inr(investGoal)} goal.',
+        id: InsightIds.investGoalMet,
       ));
     } else if (investGoal > 0 && month.isCurrentMonth) {
       out.add(Insight(
@@ -159,10 +198,12 @@ class InsightEngine {
         '${inr(investedThisMonth)} of ${inr(investGoal)} invested so far. Do it before the next spend, not after.',
         actionLabel: 'See investments',
         action: InsightAction.invest,
+        id: InsightIds.investGoalPending,
       ));
     }
     if (kept != null && kept >= 0.2) {
-      out.add(Insight(InsightLevel.win, 'You kept ${pct(kept)}', 'Above the 20% savings target.'));
+      out.add(Insight(InsightLevel.win, 'You kept ${pct(kept)}', 'Above the 20% savings target.',
+          id: InsightIds.keptTarget));
     }
     final noSpend = month.noSpendDayList;
     if (noSpend.isNotEmpty && month.pacePerDay > 0) {
@@ -170,6 +211,7 @@ class InsightEngine {
         InsightLevel.win,
         noSpend.length == 1 ? 'One no-spend day' : '${noSpend.length} no-spend days',
         'Each one puts about ${inr(month.pacePerDay)} back into your pace.',
+        id: InsightIds.noSpend,
       ));
     }
 

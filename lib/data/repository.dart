@@ -27,12 +27,16 @@ abstract class BudgetRepository {
   /// Creates a category. Throws [DuplicateCategoryError] if the name exists (case-insensitive).
   Future<BudgetCategory> addCategory(String name, Need kind);
 
-  /// Renames / re-tags a category. A rename also updates past entries and budgets
-  /// in one transaction. Throws [DuplicateCategoryError] on a name clash.
+  /// Renames / re-tags a category (Need/Want, archived, isObligation). A rename also
+  /// updates past entries and budgets in one transaction. Throws [DuplicateCategoryError] on a name clash.
   Future<void> updateCategory(BudgetCategory category);
 
   // ---- budgets are per month (monthKey = yyyymm) ----
   Future<Map<String, int>> budgets(int monthKey);
+
+  /// Limits of every month in [fromMonth]..[toMonth] (monthKeys, inclusive):
+  /// monthKey → category → paise. Months without limits are left out.
+  Future<Map<int, Map<String, int>>> budgetsBetween(int fromMonth, int toMonth);
   Future<void> setBudget(int monthKey, String category, int limitPaise); // <= 0 removes it
 
   /// Latest month before [monthKey] that has any budget, or null.
@@ -52,4 +56,12 @@ abstract class BudgetRepository {
 class SettingKeys {
   SettingKeys._();
   static const investGoal = 'invest_goal_paise';
+
+  /// Day of the month the salary arrives (1–31, default 1). Used by pay-yourself-first (A9).
+  static const payday = 'payday';
+  static const paydayDefault = 1;
+
+  /// Last level shown for a banded mindset metric (InsightLevel.index + 1; 0 = none),
+  /// so the feed does not flicker around a band edge (hysteresis, spec Part 4).
+  static String mindsetLevel(String metricId) => 'mindset_level_$metricId';
 }

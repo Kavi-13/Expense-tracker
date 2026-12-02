@@ -8,6 +8,8 @@ import '../models/entry.dart';
 import '../models/insights.dart';
 import '../models/investment_summary.dart';
 import '../models/ledger.dart';
+import '../models/mindset/mindset_insights.dart';
+import '../models/mindset/score.dart';
 import '../models/month_summary.dart';
 
 /// Owns the month being viewed and everything derived from storage.
@@ -40,48 +42,91 @@ class AppController extends ChangeNotifier {
   /// Latest earlier month that has budgets (to offer "Copy from …"), or null.
   DateTime? previousBudgetMonth;
   Set<int> _noSpend = {};
+  Map<int, Map<String, int>> _budgetHistory = {};
   int investGoal = 0;
+
+  /// Day of the month the salary arrives (1–31). Drives pay-yourself-first (A9).
+  int payday = SettingKeys.paydayDefault;
+
+  /// Last shown level of each hysteresis-banded mindset metric (current month only).
+  Map<MindsetMetric, InsightLevel> _shownLevels = {};
+
+  /// Calendar months of entries kept in memory: 13 for the mindset history
+  /// (12 finished months + the viewed one) and one more for last month-end's score.
+  static const historyMonths = 14;
 
   // ---- derived, rebuilt after every load ----
   late MonthSummary summary;
   late List<MonthTotal> trend; // 6 months ending at [month]
   late Ledger ledger;
   late InvestmentSummary investment;
+
+  /// The Insights feed: mindset metrics merged with the plain rules, risks first, at most 5.
   late List<Insight> insights;
+
+  /// All 14 money-mindset metrics (A1–A14) as of the viewed month: today for the
+  /// current month, the month's last day for a past one. `mindset.score` is the
+  /// Wealth Mindset Score card; every result has `available`, `level`, `title`,
+  /// `body` and `why`.
+  late MindsetReport mindset;
 
   DateTime get today => dateOnly(clock());
   bool get canGoForward => month.isBefore(monthStart(today));
 
   Future<void> load() async {
     final m = month;
-    final first = dayKey(addMonths(m, -5));
+    final firstMonth = addMonths(m, -(historyMonths - 1));
+    final first = dayKey(firstMonth);
     final last = dayKey(DateTime(m.year, m.month, daysInMonth(m)));
     final results = await Future.wait([
       repo.entriesBetween(first, last),
       repo.entriesOfKinds({EntryKind.lent, EntryKind.repayment, EntryKind.borrowed, EntryKind.paidBack}),
       repo.entriesOfKinds({EntryKind.investment}),
       repo.people(),
-      repo.budgets(monthKey(m)),
-      repo.noSpendDays(dayKey(m), last),
+      repo.budgetsBetween(monthKey(firstMonth), monthKey(m)),
+      repo.noSpendDays(first, last),
       repo.getInt(SettingKeys.investGoal),
       repo.categories(),
       repo.latestBudgetMonthBefore(monthKey(m)),
+      repo.getInt(SettingKeys.payday, fallback: SettingKeys.paydayDefault),
+      Future.wait([for (final b in MindsetReport.banded) repo.getInt(SettingKeys.mindsetLevel(b.id))]),
     ]);
     if (m != month) return; // user moved on while loading
     _trendEntries = results[0] as List<Entry>;
     _ledgerEntries = results[1] as List<Entry>;
     _investments = results[2] as List<Entry>;
     people = results[3] as List<Person>;
-    budgets = results[4] as Map<String, int>;
+    _budgetHistory = results[4] as Map<int, Map<String, int>>;
+    budgets = Map.of(_budgetHistory[monthKey(m)] ?? const {});
     _noSpend = results[5] as Set<int>;
     investGoal = results[6] as int;
     categories = results[7] as List<BudgetCategory>;
     final prev = results[8] as int?;
     previousBudgetMonth = prev == null ? null : fromMonthKey(prev);
+    payday = results[9] as int;
+    final stored = results[10] as List<int>;
+    _shownLevels = {
+      for (final (i, b) in MindsetReport.banded.indexed)
+        if (stored[i] > 0 && stored[i] <= InsightLevel.values.length) b: InsightLevel.values[stored[i] - 1],
+    };
     _derive();
     loading = false;
     hasData = true;
     notifyListeners();
+    await _rememberShownLevels();
+  }
+
+  /// Saves the levels of banded metrics that changed, so the next load keeps them
+  /// steady near a band edge. Only the current month takes part in hysteresis.
+  Future<void> _rememberShownLevels() async {
+    if (!summary.isCurrentMonth) return;
+    for (final e in mindset.bandedLevels.entries) {
+      final stored = _shownLevels[e.key];
+      if (stored == e.value) continue;
+      await repo.setInt(SettingKeys.mindsetLevel(e.key.id), e.value == null ? 0 : e.value!.index + 1);
+      final v = e.value;
+      v == null ? _shownLevels.remove(e.key) : _shownLevels[e.key] = v;
+    }
   }
 
   void _derive() {
@@ -108,12 +153,39 @@ class AppController extends ChangeNotifier {
       monthlyGoal: investGoal,
       averageMonthlySpend: avgSpend,
     );
-    insights = InsightEngine.build(
+    final legacy = InsightEngine.build(
       month: summary,
       ledger: ledger,
       investGoal: investGoal,
       investedThisMonth: investment.thisMonth,
       investStreak: investment.streak,
+    );
+    final asOf = summary.isCurrentMonth ? today : DateTime(month.year, month.month, daysInMonth(month));
+    final lastMonthEnd = DateTime(month.year, month.month, 0);
+    final previous = MindsetReport.compute(_history(lastMonthEnd));
+    mindset = MindsetReport.compute(
+      _history(asOf),
+      previousLevels: summary.isCurrentMonth ? _shownLevels : const {},
+      previousScore: previous.score.score,
+    );
+    insights = MindsetInsights.feed(report: mindset, legacy: legacy);
+  }
+
+  /// Mindset inputs as of [asOf] (13 calendar months ending at its month).
+  MindsetHistory _history(DateTime asOf) {
+    final k = dayKey(asOf);
+    final ledgerAsOf = k >= dayKey(today) ? ledger : Ledger.from(people, [..._ledgerEntries.where((e) => e.day <= k)]);
+    return MindsetHistory(
+      asOf: asOf,
+      entries: _trendEntries,
+      noSpendDays: _noSpend,
+      budgets: _budgetHistory,
+      categories: categories,
+      investments: _investments,
+      ledger: ledgerAsOf,
+      investGoal: investGoal,
+      payday: payday,
+      monthCount: historyMonths - 1,
     );
   }
 
@@ -233,4 +305,14 @@ class AppController extends ChangeNotifier {
     await repo.setInt(SettingKeys.investGoal, paise);
     await load();
   }
+
+  /// Day of the month the salary arrives (clamped to 1–31).
+  Future<void> setPayday(int day) async {
+    await repo.setInt(SettingKeys.payday, day.clamp(1, 31));
+    await load();
+  }
+
+  /// Marks an expense category as a fixed obligation (EMI, loan, rent) for FOIR (A10).
+  Future<void> setCategoryObligation(BudgetCategory c, bool isObligation) =>
+      updateCategory(c.copyWith(isObligation: isObligation));
 }

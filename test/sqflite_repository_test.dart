@@ -122,8 +122,8 @@ void main() {
   test('a new database is created at schema v3 with entries.batch_id + index', () async {
     final name = freshDb();
     final repo = await SqfliteRepository.open(name: name);
-    expect(SqfliteRepository.schemaVersion, 3);
-    expect(await userVersion(name), 3);
+    expect(SqfliteRepository.schemaVersion, 4);
+    expect(await userVersion(name), 4);
     expect(await columns(name, 'entries'), contains('batch_id'));
     expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day']);
     expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
@@ -202,7 +202,7 @@ void main() {
     });
 
     test('goes all the way to v3 (batch_id added) and no budgets_v1 table is left', () async {
-      expect(await userVersion(name), 3);
+      expect(await userVersion(name), 4);
       expect(await columns(name, 'entries'), contains('batch_id'));
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day']);
       expect((await repo.entriesBetween(0, 1 << 30)).every((x) => x.batchId == null), isTrue);
@@ -223,7 +223,7 @@ void main() {
       expect(await again.budgets(202612), hasLength(3));
       expect(await again.budgets(202703), isEmpty);
       expect((await again.entriesBetween(0, 1 << 30)).length, v1Entries.length);
-      expect(await userVersion(name), 3);
+      expect(await userVersion(name), 4);
     });
 
     test('the migrated database stores and deletes bulk batches', () async {
@@ -259,7 +259,7 @@ void main() {
     });
 
     test('adds batch_id + index and bumps the version to 3', () async {
-      expect(await userVersion(name), 3);
+      expect(await userVersion(name), 4);
       expect(await columns(name, 'entries'), contains('batch_id'));
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day']);
       expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
@@ -286,7 +286,7 @@ void main() {
       ]);
       await closeDb(name);
       final again = await SqfliteRepository.open(name: name);
-      expect(await userVersion(name), 3);
+      expect(await userVersion(name), 4);
       final all = await again.entriesBetween(0, 1 << 30);
       expect(all.where((x) => x.batchId == 77).length, 30);
       expect(await again.deleteBatch(77), 30);

@@ -7,7 +7,8 @@ class PersonBalance {
   final int owesYou; // receivable still open
   final int youOwe; // payable still open
   final int? openSinceDay; // day the current receivable started
-  const PersonBalance(this.person, this.owesYou, this.youOwe, this.openSinceDay);
+  final int? youOweSinceDay; // day the current payable started
+  const PersonBalance(this.person, this.owesYou, this.youOwe, this.openSinceDay, [this.youOweSinceDay]);
   int get net => owesYou - youOwe;
 }
 
@@ -21,7 +22,7 @@ class Ledger {
     final out = <PersonBalance>[];
     for (final p in people) {
       var rec = 0, pay = 0;
-      int? since;
+      int? since, paySince;
       for (final e in sorted.where((e) => e.personId == p.id)) {
         switch (e.kind) {
           case EntryKind.lent:
@@ -31,15 +32,18 @@ class Ledger {
             rec -= e.amountPaise;
             if (rec <= 0) since = null;
           case EntryKind.borrowed:
+            if (pay <= 0) paySince = e.day;
             pay += e.amountPaise;
           case EntryKind.paidBack:
             pay -= e.amountPaise;
+            if (pay <= 0) paySince = null;
           default:
             break;
         }
         // Net overpayments: a repayment beyond what they owed means you now owe
         // them the excess, and vice versa. Balances never go negative.
         if (rec < 0) {
+          if (pay <= 0) paySince = e.day;
           pay -= rec;
           rec = 0;
           since = null;
@@ -48,9 +52,10 @@ class Ledger {
           if (rec <= 0) since = e.day;
           rec -= pay;
           pay = 0;
+          paySince = null;
         }
       }
-      out.add(PersonBalance(p, rec, pay, rec > 0 ? since : null));
+      out.add(PersonBalance(p, rec, pay, rec > 0 ? since : null, pay > 0 ? paySince : null));
     }
     out.sort((a, b) => b.net.abs().compareTo(a.net.abs()));
     return Ledger._(out);

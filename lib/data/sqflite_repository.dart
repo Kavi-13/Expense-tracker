@@ -10,7 +10,7 @@ class SqfliteRepository implements BudgetRepository {
   final Database _db;
   SqfliteRepository._(this._db);
 
-  static const schemaVersion = 3;
+  static const schemaVersion = 4;
 
   /// [now] decides which month old (v1, month-less) budgets are moved into.
   static Future<SqfliteRepository> open({String name = 'budget.db', DateTime? now}) async {
@@ -34,6 +34,7 @@ class SqfliteRepository implements BudgetRepository {
         await db.execute('CREATE TABLE no_spend(day INTEGER PRIMARY KEY)');
         await db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL)');
         await _createV2Tables(db);
+        await _addV4Columns(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
@@ -41,6 +42,7 @@ class SqfliteRepository implements BudgetRepository {
           await db.execute('ALTER TABLE entries ADD COLUMN batch_id INTEGER');
           await db.execute('CREATE INDEX idx_entries_batch ON entries(batch_id)');
         }
+        if (from < 4) await _addV4Columns(db);
       },
     );
     return SqfliteRepository._(db);
@@ -58,6 +60,10 @@ class SqfliteRepository implements BudgetRepository {
       limit_amount INTEGER NOT NULL CHECK(limit_amount > 0),
       PRIMARY KEY(month, category))''');
   }
+
+  /// v4: expense categories can be marked as fixed obligations (EMI, loan) for FOIR.
+  static Future<void> _addV4Columns(DatabaseExecutor db) =>
+      db.execute('ALTER TABLE categories ADD COLUMN obligation INTEGER NOT NULL DEFAULT 0');
 
   /// v1 had fixed categories and one budget per category with no month.
   /// Keep every category the user actually used, and move old limits into [currentMonth].
@@ -155,8 +161,7 @@ class SqfliteRepository implements BudgetRepository {
         final old = (await txn.query('categories', where: 'id = ?', whereArgs: [c.id])).firstOrNull;
         if (old == null) throw StateError('No category with id ${c.id}');
         final oldName = old['name'] as String;
-        await txn.update('categories', {'name': c.name, 'kind': c.kind.name, 'archived': c.archived ? 1 : 0},
-            where: 'id = ?', whereArgs: [c.id]);
+        await txn.update('categories', c.toMap()..remove('id'), where: 'id = ?', whereArgs: [c.id]);
         if (oldName != c.name) {
           await txn.update('entries', {'category': c.name},
               where: "kind = 'expense' AND category = ?", whereArgs: [oldName]);
@@ -176,6 +181,15 @@ class SqfliteRepository implements BudgetRepository {
         for (final r in await _db.query('budgets', where: 'month = ?', whereArgs: [monthKey]))
           r['category'] as String: r['limit_amount'] as int,
       };
+
+  @override
+  Future<Map<int, Map<String, int>>> budgetsBetween(int fromMonth, int toMonth) async {
+    final out = <int, Map<String, int>>{};
+    for (final r in await _db.query('budgets', where: 'month BETWEEN ? AND ?', whereArgs: [fromMonth, toMonth])) {
+      out.putIfAbsent(r['month'] as int, () => {})[r['category'] as String] = r['limit_amount'] as int;
+    }
+    return out;
+  }
 
   @override
   Future<void> setBudget(int monthKey, String category, int limitPaise) async {
