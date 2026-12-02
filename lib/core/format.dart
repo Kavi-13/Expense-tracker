@@ -56,3 +56,7 @@ DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 int daysInMonth(DateTime m) => DateTime(m.year, m.month + 1, 0).day;
 DateTime monthStart(DateTime d) => DateTime(d.year, d.month);
 DateTime addMonths(DateTime m, int n) => DateTime(m.year, m.month + n);
+
+/// Budgets are stored per month as yyyymm (e.g. 202611).
+int monthKey(DateTime d) => d.year * 100 + d.month;
+DateTime fromMonthKey(int k) => DateTime(k ~/ 100, k % 100);

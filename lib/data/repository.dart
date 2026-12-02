@@ -1,3 +1,4 @@
+import '../models/categories.dart';
 import '../models/entry.dart';
 
 /// Storage contract. Views never see this; controllers do.
@@ -13,8 +14,27 @@ abstract class BudgetRepository {
 
   Future<List<Person>> people();
 
-  Future<Map<String, int>> budgets();
-  Future<void> setBudget(String category, int limitPaise); // <= 0 removes it
+  // ---- user-created expense categories ----
+  /// All categories, archived included, ordered by name.
+  Future<List<BudgetCategory>> categories();
+
+  /// Creates a category. Throws [DuplicateCategoryError] if the name exists (case-insensitive).
+  Future<BudgetCategory> addCategory(String name, Need kind);
+
+  /// Renames / re-tags a category. A rename also updates past entries and budgets
+  /// in one transaction. Throws [DuplicateCategoryError] on a name clash.
+  Future<void> updateCategory(BudgetCategory category);
+
+  // ---- budgets are per month (monthKey = yyyymm) ----
+  Future<Map<String, int>> budgets(int monthKey);
+  Future<void> setBudget(int monthKey, String category, int limitPaise); // <= 0 removes it
+
+  /// Latest month before [monthKey] that has any budget, or null.
+  Future<int?> latestBudgetMonthBefore(int monthKey);
+
+  /// Copies all limits of [fromMonth] into [toMonth], skipping categories that
+  /// already have a limit there. Returns how many were copied.
+  Future<int> copyBudgets(int fromMonth, int toMonth);
 
   Future<Set<int>> noSpendDays(int fromDay, int toDay);
   Future<void> setNoSpend(int day, bool value);
@@ -26,4 +46,11 @@ abstract class BudgetRepository {
 class SettingKeys {
   SettingKeys._();
   static const investGoal = 'invest_goal_paise';
+}
+
+class DuplicateCategoryError implements Exception {
+  final String name;
+  const DuplicateCategoryError(this.name);
+  @override
+  String toString() => 'A category called "$name" already exists';
 }

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/format.dart';
 import '../data/repository.dart';
+import '../models/categories.dart';
 import '../models/entry.dart';
 import '../models/insights.dart';
 import '../models/investment_summary.dart';
@@ -29,7 +30,14 @@ class AppController extends ChangeNotifier {
   List<Entry> _ledgerEntries = [];
   List<Entry> _investments = [];
   List<Person> people = [];
+  /// The viewed month's limits (category → paise). Each month has its own.
   Map<String, int> budgets = {};
+
+  /// All user-created expense categories, archived included.
+  List<BudgetCategory> categories = [];
+
+  /// Latest earlier month that has budgets (to offer "Copy from …"), or null.
+  DateTime? previousBudgetMonth;
   Set<int> _noSpend = {};
   int investGoal = 0;
 
@@ -52,9 +60,11 @@ class AppController extends ChangeNotifier {
       repo.entriesOfKinds({EntryKind.lent, EntryKind.repayment, EntryKind.borrowed, EntryKind.paidBack}),
       repo.entriesOfKinds({EntryKind.investment}),
       repo.people(),
-      repo.budgets(),
+      repo.budgets(monthKey(m)),
       repo.noSpendDays(dayKey(m), last),
       repo.getInt(SettingKeys.investGoal),
+      repo.categories(),
+      repo.latestBudgetMonthBefore(monthKey(m)),
     ]);
     if (m != month) return; // user moved on while loading
     _trendEntries = results[0] as List<Entry>;
@@ -64,6 +74,9 @@ class AppController extends ChangeNotifier {
     budgets = results[4] as Map<String, int>;
     _noSpend = results[5] as Set<int>;
     investGoal = results[6] as int;
+    categories = results[7] as List<BudgetCategory>;
+    final prev = results[8] as int?;
+    previousBudgetMonth = prev == null ? null : fromMonthKey(prev);
     _derive();
     loading = false;
     hasData = true;
@@ -77,6 +90,7 @@ class AppController extends ChangeNotifier {
       today: today,
       entries: _trendEntries.where((e) => e.day >= from).toList(),
       budgets: budgets,
+      categoryKinds: {for (final c in categories) c.name: c.kind},
       noSpendDays: _noSpend,
     );
     trend = MonthTotal.lastMonths(_trendEntries, month, 6);
@@ -143,9 +157,46 @@ class AppController extends ChangeNotifier {
     await load();
   }
 
-  Future<void> setBudget(String category, int limitPaise) async {
-    await repo.setBudget(category, limitPaise);
+  // ---- categories (user-created) ----
+
+  List<BudgetCategory> get activeCategories => categories.where((c) => !c.archived).toList();
+  List<String> get activeCategoryNames => [for (final c in activeCategories) c.name];
+  BudgetCategory? categoryNamed(String name) =>
+      categories.where((c) => c.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+
+  /// Creates a category. Throws [ArgumentError] for an empty/too-long name and
+  /// [DuplicateCategoryError] when the name is taken. Returns the saved category.
+  Future<BudgetCategory> addCategory(String name, Need kind) async {
+    final clean = Categories.cleanName(name);
+    if (clean == null) throw ArgumentError('Name must be 1–${Categories.maxNameLength} characters');
+    final c = await repo.addCategory(clean, kind);
     await load();
+    return c;
+  }
+
+  /// Rename, re-tag or archive/unarchive. A rename carries past entries and budgets along.
+  Future<void> updateCategory(BudgetCategory c) async {
+    final clean = Categories.cleanName(c.name);
+    if (clean == null) throw ArgumentError('Name must be 1–${Categories.maxNameLength} characters');
+    await repo.updateCategory(c.copyWith(name: clean));
+    await load();
+  }
+
+  // ---- monthly budgets (always for the viewed [month]) ----
+
+  Future<void> setBudget(String category, int limitPaise) async {
+    await repo.setBudget(monthKey(month), category, limitPaise);
+    await load();
+  }
+
+  /// Copies limits from [previousBudgetMonth] into the viewed month (existing ones kept).
+  /// Returns how many limits were copied.
+  Future<int> copyPreviousBudgets() async {
+    final from = previousBudgetMonth;
+    if (from == null) return 0;
+    final n = await repo.copyBudgets(monthKey(from), monthKey(month));
+    await load();
+    return n;
   }
 
   Future<void> setInvestGoal(int paise) async {

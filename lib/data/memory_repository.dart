@@ -1,3 +1,4 @@
+import '../models/categories.dart';
 import '../models/entry.dart';
 import 'repository.dart';
 
@@ -5,7 +6,9 @@ import 'repository.dart';
 class MemoryRepository implements BudgetRepository {
   final List<Entry> _entries = [];
   final List<Person> _people = [];
-  final Map<String, int> _budgets = {};
+  final Map<int, Map<String, int>> _budgets = {}; // month → category → limit
+  final List<BudgetCategory> _categories = [];
+  int _nextCategory = 1;
   final Set<int> _noSpend = {};
   final Map<String, int> _settings = {};
   int _nextEntry = 1, _nextPerson = 1;
@@ -50,11 +53,69 @@ class MemoryRepository implements BudgetRepository {
       [..._people]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   @override
-  Future<Map<String, int>> budgets() async => Map.of(_budgets);
+  Future<List<BudgetCategory>> categories() async =>
+      [..._categories]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  bool _taken(String name, {int? exceptId}) =>
+      _categories.any((c) => c.id != exceptId && c.name.toLowerCase() == name.toLowerCase());
 
   @override
-  Future<void> setBudget(String category, int limitPaise) async =>
-      limitPaise <= 0 ? _budgets.remove(category) : _budgets[category] = limitPaise;
+  Future<BudgetCategory> addCategory(String name, Need kind) async {
+    if (_taken(name)) throw DuplicateCategoryError(name);
+    final c = BudgetCategory(id: _nextCategory++, name: name, kind: kind);
+    _categories.add(c);
+    return c;
+  }
+
+  @override
+  Future<void> updateCategory(BudgetCategory c) async {
+    final i = _categories.indexWhere((x) => x.id == c.id);
+    if (i < 0) throw StateError('No category with id ${c.id}');
+    if (_taken(c.name, exceptId: c.id)) throw DuplicateCategoryError(c.name);
+    final oldName = _categories[i].name;
+    _categories[i] = c;
+    if (oldName != c.name) {
+      for (var j = 0; j < _entries.length; j++) {
+        final e = _entries[j];
+        if (e.kind == EntryKind.expense && e.category == oldName) {
+          _entries[j] = Entry(id: e.id, kind: e.kind, amountPaise: e.amountPaise, day: e.day, category: c.name, personId: e.personId, note: e.note);
+        }
+      }
+      for (final m in _budgets.values) {
+        final v = m.remove(oldName);
+        if (v != null) m[c.name] = v;
+      }
+    }
+  }
+
+  @override
+  Future<Map<String, int>> budgets(int monthKey) async => Map.of(_budgets[monthKey] ?? const {});
+
+  @override
+  Future<void> setBudget(int monthKey, String category, int limitPaise) async {
+    final m = _budgets.putIfAbsent(monthKey, () => {});
+    limitPaise <= 0 ? m.remove(category) : m[category] = limitPaise;
+  }
+
+  @override
+  Future<int?> latestBudgetMonthBefore(int monthKey) async {
+    final months = _budgets.entries.where((e) => e.key < monthKey && e.value.isNotEmpty).map((e) => e.key);
+    return months.isEmpty ? null : months.reduce((a, b) => a > b ? a : b);
+  }
+
+  @override
+  Future<int> copyBudgets(int fromMonth, int toMonth) async {
+    final src = _budgets[fromMonth] ?? const {};
+    final dst = _budgets.putIfAbsent(toMonth, () => {});
+    var n = 0;
+    src.forEach((c, v) {
+      if (!dst.containsKey(c)) {
+        dst[c] = v;
+        n++;
+      }
+    });
+    return n;
+  }
 
   @override
   Future<Set<int>> noSpendDays(int fromDay, int toDay) async =>

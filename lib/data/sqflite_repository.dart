@@ -1,6 +1,8 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../core/format.dart';
+import '../models/categories.dart';
 import '../models/entry.dart';
 import 'repository.dart';
 
@@ -8,10 +10,13 @@ class SqfliteRepository implements BudgetRepository {
   final Database _db;
   SqfliteRepository._(this._db);
 
-  static Future<SqfliteRepository> open({String name = 'budget.db'}) async {
+  static const schemaVersion = 2;
+
+  /// [now] decides which month old (v1, month-less) budgets are moved into.
+  static Future<SqfliteRepository> open({String name = 'budget.db', DateTime? now}) async {
     final db = await openDatabase(
       p.join(await getDatabasesPath(), name),
-      version: 1,
+      version: schemaVersion,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, _) async {
         await db.execute('CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT)');
@@ -24,12 +29,51 @@ class SqfliteRepository implements BudgetRepository {
           person_id INTEGER REFERENCES people(id),
           note TEXT NOT NULL DEFAULT '')''');
         await db.execute('CREATE INDEX idx_entries_day ON entries(day)');
-        await db.execute('CREATE TABLE budgets(category TEXT PRIMARY KEY, limit_amount INTEGER NOT NULL)');
         await db.execute('CREATE TABLE no_spend(day INTEGER PRIMARY KEY)');
         await db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL)');
+        await _createV2Tables(db);
+      },
+      onUpgrade: (db, from, to) async {
+        if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
       },
     );
     return SqfliteRepository._(db);
+  }
+
+  static Future<void> _createV2Tables(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE categories(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      kind TEXT NOT NULL,
+      archived INTEGER NOT NULL DEFAULT 0)''');
+    await db.execute('''CREATE TABLE budgets(
+      month INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      limit_amount INTEGER NOT NULL CHECK(limit_amount > 0),
+      PRIMARY KEY(month, category))''');
+  }
+
+  /// v1 had fixed categories and one budget per category with no month.
+  /// Keep every category the user actually used, and move old limits into [currentMonth].
+  static Future<void> _migrateV1toV2(Database db, int currentMonth) async {
+    const v1Needs = {'Family', 'Food & groceries', 'Transport', 'Recharge & bills', 'Health'};
+    await db.transaction((txn) async {
+      await txn.execute('ALTER TABLE budgets RENAME TO budgets_v1');
+      await _createV2Tables(txn);
+      final names = <String>{
+        for (final r in await txn.rawQuery("SELECT DISTINCT category FROM entries WHERE kind = 'expense' AND category IS NOT NULL"))
+          r['category'] as String,
+        for (final r in await txn.query('budgets_v1')) r['category'] as String,
+      };
+      for (final n in names) {
+        await txn.insert('categories', {'name': n, 'kind': (v1Needs.contains(n) ? Need.need : Need.want).name},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      await txn.execute(
+          'INSERT INTO budgets(month, category, limit_amount) SELECT ?, category, limit_amount FROM budgets_v1 WHERE limit_amount > 0',
+          [currentMonth]);
+      await txn.execute('DROP TABLE budgets_v1');
+    });
   }
 
   @override
@@ -70,20 +114,80 @@ class SqfliteRepository implements BudgetRepository {
   Future<List<Person>> people() async =>
       (await _db.query('people', orderBy: 'name COLLATE NOCASE')).map(Person.fromMap).toList();
 
+  // ---- categories ----
+
   @override
-  Future<Map<String, int>> budgets() async => {
-        for (final r in await _db.query('budgets')) r['category'] as String: r['limit_amount'] as int,
+  Future<List<BudgetCategory>> categories() async =>
+      (await _db.query('categories', orderBy: 'name COLLATE NOCASE')).map(BudgetCategory.fromMap).toList();
+
+  @override
+  Future<BudgetCategory> addCategory(String name, Need kind) async {
+    try {
+      final id = await _db.insert('categories', {'name': name, 'kind': kind.name, 'archived': 0});
+      return BudgetCategory(id: id, name: name, kind: kind);
+    } on DatabaseException catch (e) {
+      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(name);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> updateCategory(BudgetCategory c) async {
+    try {
+      await _db.transaction((txn) async {
+        final old = (await txn.query('categories', where: 'id = ?', whereArgs: [c.id])).firstOrNull;
+        if (old == null) throw StateError('No category with id ${c.id}');
+        final oldName = old['name'] as String;
+        await txn.update('categories', {'name': c.name, 'kind': c.kind.name, 'archived': c.archived ? 1 : 0},
+            where: 'id = ?', whereArgs: [c.id]);
+        if (oldName != c.name) {
+          await txn.update('entries', {'category': c.name},
+              where: "kind = 'expense' AND category = ?", whereArgs: [oldName]);
+          await txn.update('budgets', {'category': c.name}, where: 'category = ?', whereArgs: [oldName]);
+        }
+      });
+    } on DatabaseException catch (e) {
+      if (e.isUniqueConstraintError()) throw DuplicateCategoryError(c.name);
+      rethrow;
+    }
+  }
+
+  // ---- monthly budgets ----
+
+  @override
+  Future<Map<String, int>> budgets(int monthKey) async => {
+        for (final r in await _db.query('budgets', where: 'month = ?', whereArgs: [monthKey]))
+          r['category'] as String: r['limit_amount'] as int,
       };
 
   @override
-  Future<void> setBudget(String category, int limitPaise) async {
+  Future<void> setBudget(int monthKey, String category, int limitPaise) async {
     if (limitPaise <= 0) {
-      await _db.delete('budgets', where: 'category = ?', whereArgs: [category]);
+      await _db.delete('budgets', where: 'month = ? AND category = ?', whereArgs: [monthKey, category]);
     } else {
-      await _db.insert('budgets', {'category': category, 'limit_amount': limitPaise},
+      await _db.insert('budgets', {'month': monthKey, 'category': category, 'limit_amount': limitPaise},
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
   }
+
+  @override
+  Future<int?> latestBudgetMonthBefore(int monthKey) async {
+    final r = await _db.rawQuery('SELECT MAX(month) AS m FROM budgets WHERE month < ?', [monthKey]);
+    return r.first['m'] as int?;
+  }
+
+  @override
+  Future<int> copyBudgets(int fromMonth, int toMonth) => _db.transaction((txn) async {
+        Future<int> count() async =>
+            (await txn.rawQuery('SELECT COUNT(*) AS n FROM budgets WHERE month = ?', [toMonth])).first['n'] as int;
+        final before = await count();
+        await txn.rawInsert(
+          'INSERT OR IGNORE INTO budgets(month, category, limit_amount) '
+          'SELECT ?, category, limit_amount FROM budgets WHERE month = ?',
+          [toMonth, fromMonth],
+        );
+        return await count() - before;
+      });
 
   @override
   Future<Set<int>> noSpendDays(int fromDay, int toDay) async => {

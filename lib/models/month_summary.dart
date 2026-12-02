@@ -10,7 +10,8 @@ class MonthSummary {
   final DateTime month; // first day
   final DateTime today;
   final List<Entry> entries;
-  final Map<String, int> budgets; // category → limit paise
+  final Map<String, int> budgets; // this month's limits: category → paise
+  final Map<String, Need> categoryKinds; // category → Need/Want (unknown counts as want)
   final Set<int> noSpendDays; // day keys
 
   late final int income = _sum(EntryKind.income);
@@ -37,6 +38,7 @@ class MonthSummary {
     required DateTime today,
     required this.entries,
     required this.budgets,
+    this.categoryKinds = const {},
     required this.noSpendDays,
   })  : month = monthStart(month),
         today = dateOnly(today);
@@ -84,7 +86,7 @@ class MonthSummary {
   }
 
   int _needSpend(Need n) => spentByCategory.entries
-      .where((e) => Categories.needOf(e.key) == n)
+      .where((e) => (categoryKinds[e.key] ?? Need.want) == n)
       .fold(0, (a, e) => a + e.value);
 
   int _sum(EntryKind k) => entries.where((e) => e.kind == k).fold(0, (a, e) => a + e.amountPaise);

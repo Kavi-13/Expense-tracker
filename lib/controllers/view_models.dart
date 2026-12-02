@@ -12,7 +12,7 @@ import 'app_controller.dart';
 typedef PeriodTotals = ({int months, int income, int spent, int invested});
 
 /// One expense category's spend against its monthly limit (0 = no limit).
-typedef BudgetLine = ({ExpenseCategory category, int spent, int limit});
+typedef BudgetLine = ({BudgetCategory category, int spent, int limit});
 
 /// One slice of "where the investments sit".
 typedef Holding = ({String name, int amount, double share});
@@ -74,11 +74,33 @@ extension ViewModels on AppController {
   /// Whole-month budget status (same rule as each category).
   BudgetStatus get budgetStatus => budgetStatusOf(summary.spent, summary.budgetTotal);
 
-  /// Every expense category with this month's spend and limit, in category order (Budgets).
-  List<BudgetLine> get budgetLines => [
-        for (final c in Categories.expense)
-          (category: c, spent: summary.spentByCategory[c.name] ?? 0, limit: summary.budgets[c.name] ?? 0),
-      ];
+  /// Every active category with this month's spend and limit (Budgets screen), in name order.
+  /// Archived or deleted categories still appear while they have spend or a limit this month,
+  /// so totals always add up.
+  List<BudgetLine> get budgetLines {
+    final seen = <String>{};
+    final lines = <BudgetLine>[];
+    for (final c in categories) {
+      final spent = summary.spentByCategory[c.name] ?? 0;
+      final limit = summary.budgets[c.name] ?? 0;
+      if (c.archived && spent == 0 && limit == 0) continue;
+      seen.add(c.name);
+      lines.add((category: c, spent: spent, limit: limit));
+    }
+    // spend/limits under a name with no category record (e.g. old data)
+    for (final name in {...summary.spentByCategory.keys, ...summary.budgets.keys}) {
+      if (seen.contains(name)) continue;
+      lines.add((
+        category: BudgetCategory(name: name, kind: Need.want),
+        spent: summary.spentByCategory[name] ?? 0,
+        limit: summary.budgets[name] ?? 0,
+      ));
+    }
+    return lines;
+  }
+
+  /// True when the viewed month has no limits yet but an earlier month does.
+  bool get canCopyBudgets => summary.budgets.isEmpty && previousBudgetMonth != null;
 
   /// Only categories with a limit, most spent first (Home).
   List<BudgetLine> get budgetedLines => budgetLines.where((l) => l.hasLimit).toList()

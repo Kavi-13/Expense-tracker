@@ -1,25 +1,41 @@
-/// The one place categories are defined.
+/// Category definitions. Expense categories are created by the user (stored in the
+/// database as [BudgetCategory]); only income/investment lists and suggestions live here.
 enum Need { need, want }
 
-class ExpenseCategory {
+/// A user-created expense category with its Need/Want tag.
+class BudgetCategory {
+  final int? id;
   final String name;
   final Need kind;
-  const ExpenseCategory(this.name, this.kind);
+  final bool archived; // hidden from pickers; history keeps it
+  const BudgetCategory({this.id, required this.name, required this.kind, this.archived = false});
+
+  BudgetCategory copyWith({String? name, Need? kind, bool? archived}) =>
+      BudgetCategory(id: id, name: name ?? this.name, kind: kind ?? this.kind, archived: archived ?? this.archived);
+
+  Map<String, Object?> toMap() => {'id': id, 'name': name, 'kind': kind.name, 'archived': archived ? 1 : 0};
+  factory BudgetCategory.fromMap(Map<String, Object?> m) => BudgetCategory(
+        id: m['id'] as int?,
+        name: m['name'] as String,
+        kind: Need.values.byName(m['kind'] as String),
+        archived: (m['archived'] as int? ?? 0) == 1,
+      );
 }
 
 class Categories {
   Categories._();
 
-  static const expense = [
-    ExpenseCategory('Family', Need.need),
-    ExpenseCategory('Food & groceries', Need.need),
-    ExpenseCategory('Transport', Need.need),
-    ExpenseCategory('Recharge & bills', Need.need),
-    ExpenseCategory('Health', Need.need),
-    ExpenseCategory('Shopping', Need.want),
-    ExpenseCategory('Cloud', Need.want),
-    ExpenseCategory('Outing', Need.want),
-    ExpenseCategory('Other', Need.want),
+  /// One-tap suggestions shown when the user has few categories. Not created automatically.
+  static const suggestions = <(String, Need)>[
+    ('Family', Need.need),
+    ('Food & groceries', Need.need),
+    ('Rent', Need.need),
+    ('Transport', Need.need),
+    ('Recharge & bills', Need.need),
+    ('Health', Need.need),
+    ('Shopping', Need.want),
+    ('Outing', Need.want),
+    ('Subscriptions', Need.want),
   ];
 
   static const income = ['Salary', 'AU', 'Business', 'Gift', 'Family', 'Other'];
@@ -37,8 +53,12 @@ class Categories {
 
   static const emergencyFund = 'Emergency fund';
 
-  static List<String> get expenseNames => [for (final c in expense) c.name];
+  static const maxNameLength = 30;
 
-  static Need needOf(String category) =>
-      expense.firstWhere((c) => c.name == category, orElse: () => const ExpenseCategory('', Need.want)).kind;
+  /// Trimmed, single-spaced name; null if empty or too long.
+  static String? cleanName(String raw) {
+    final n = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (n.isEmpty || n.length > maxNameLength) return null;
+    return n;
+  }
 }

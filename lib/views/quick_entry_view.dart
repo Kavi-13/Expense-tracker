@@ -301,7 +301,7 @@ class _RowEditor extends StatelessWidget {
                   hint: const Text('Pick'),
                   dropdownColor: AppColors.surfaceHigh,
                   items: [
-                    for (final cat in s.categories)
+                    for (final cat in c.categoriesFor(s))
                       DropdownMenuItem(value: cat, child: Text(cat, overflow: TextOverflow.ellipsis)),
                   ],
                   onChanged: (v) => v == null ? null : c.setCategory(s, i, v),
