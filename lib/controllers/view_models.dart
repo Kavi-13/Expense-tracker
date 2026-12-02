@@ -1,8 +1,10 @@
 import '../core/format.dart';
+import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/insights.dart';
 import '../models/ledger.dart';
 import 'app_controller.dart';
+import 'bulk_entry_controller.dart';
 
 /// Ready-to-render values derived from [AppController], shared by every screen.
 /// The one place for budget/goal ratios, budget status rules and chart slices,
@@ -65,9 +67,34 @@ extension BudgetLineX on BudgetLine {
   String get figures => hasLimit ? '${inr(spent)} / ${inr(limit)}' : inr(spent);
 }
 
+extension BatchX on Batch {
+  /// "₹945 × 30 days" (≈ when the split was uneven, e.g. ₹933.34 / ₹933.33).
+  String get figures => '${total % days == 0 ? '' : '≈'}${inr(perDay)} × $days ${days == 1 ? 'day' : 'days'}';
+
+  /// "1 Nov – 30 Nov" (one date when the split covers a single day).
+  String get range {
+    final a = dayShort.format(fromDayKey(firstDay)), b = dayShort.format(fromDayKey(lastDay));
+    return a == b ? a : '$a – $b';
+  }
+}
+
+extension BulkEntryViewModel on BulkEntryController {
+  /// Total of the splits that saving will replace (0 when none).
+  int get replacedTotal => sameBatches.fold(0, (a, b) => a + b.total);
+
+  /// The higher per-day amount of the preview (₹945), or 0 before the form is valid.
+  int get perDay => preview.isEmpty ? 0 : preview.first;
+}
+
 extension ViewModels on AppController {
   /// "November" — month name only, from the shared month title format.
   String get monthName => monthTitle.format(month).split(' ').first;
+
+  /// Suggest "Add monthly salary" on Home: no income and no bulk split yet this month.
+  bool get suggestMonthlySalary => summary.income == 0 && batchesInMonth.isEmpty;
+
+  /// The saved bulk split with [id] in the viewed month, if any.
+  Batch? batchById(int id) => batchesInMonth.where((b) => b.id == id).firstOrNull;
 
   // ---- budgets ----
 

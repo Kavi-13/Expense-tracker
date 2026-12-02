@@ -23,8 +23,9 @@ class MemoryRepository implements BudgetRepository {
       _entries.where((e) => kinds.contains(e.kind)).toList()..sort((a, b) => a.day.compareTo(b.day));
 
   @override
-  Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const []}) async {
+  Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const [], List<int> replaceBatches = const []}) async {
     if (entries.any((e) => e.amountPaise <= 0)) throw ArgumentError('amount must be > 0');
+    _entries.removeWhere((e) => e.batchId != null && replaceBatches.contains(e.batchId));
     final ids = <int>[];
     for (final p in newPeople) {
       final id = _nextPerson++;

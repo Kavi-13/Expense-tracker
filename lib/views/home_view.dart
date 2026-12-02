@@ -6,6 +6,7 @@ import '../controllers/nav_controller.dart';
 import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
+import 'bulk_entry_view.dart';
 import 'people_view.dart';
 import 'quick_entry_view.dart';
 import 'widgets/common.dart';
@@ -23,7 +24,13 @@ class HomeView extends StatelessWidget {
     final s = app.summary;
     final kept = s.keptRatio;
     return Scaffold(
-      appBar: const MonthAppBar(),
+      appBar: MonthAppBar(actions: [
+        IconButton(
+          tooltip: 'Bulk entry',
+          icon: const Icon(Icons.event_repeat),
+          onPressed: () => openBulkEntry(context),
+        ),
+      ]),
       floatingActionButton: FloatingActionButton.extended(
         tooltip: 'Quick entry for today',
         onPressed: () => showQuickEntry(context, app.today),
@@ -38,6 +45,15 @@ class HomeView extends StatelessWidget {
             StatTile(label: 'Income', value: inr(s.income), valueColor: AppColors.income),
             StatTile(label: 'Spent', value: inr(s.spent), valueColor: AppColors.expense),
           ),
+          if (app.suggestMonthlySalary)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => openBulkEntry(context),
+                icon: const Icon(Icons.event_repeat, size: 20),
+                label: const Text('Add monthly salary'),
+              ),
+            ),
           PairRow(
             StatTile(label: 'Invested', value: inr(s.invested), valueColor: AppColors.invest),
             StatTile(label: 'Kept', value: kept == null ? '—' : pct(kept)),

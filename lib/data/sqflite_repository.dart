@@ -104,8 +104,11 @@ class SqfliteRepository implements BudgetRepository {
   }
 
   @override
-  Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const []}) {
+  Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const [], List<int> replaceBatches = const []}) {
     return _db.transaction((txn) async {
+      for (final b in replaceBatches) {
+        await txn.delete('entries', where: 'batch_id = ?', whereArgs: [b]);
+      }
       final ids = <int>[];
       for (final person in newPeople) {
         ids.add(await txn.insert('people', person.toMap()..remove('id')));

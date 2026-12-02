@@ -253,6 +253,13 @@ class QuickEntryController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// Removes every entry of a bulk split. Returns how many were removed.
+  Future<int> deleteBatch(int batchId) async {
+    final n = await app.deleteBatch(batchId);
+    if (!_disposed) notifyListeners();
+    return n;
+  }
+
   @override
   void dispose() {
     _disposed = true;

@@ -151,12 +151,23 @@ class AppController extends ChangeNotifier {
   /// Bulk splits saved in the viewed month.
   List<Batch> get batchesInMonth => Batch.from(summary.entries);
 
+  int _lastBatchId = 0;
+
+  /// A fresh id for a bulk split: the clock in µs, but always above every batch
+  /// loaded or issued so far, so a repeated/backward clock can't merge two batches.
+  int newBatchId() {
+    var id = clock().microsecondsSinceEpoch;
+    for (final e in _trendEntries) {
+      final b = e.batchId;
+      if (b != null && b >= id) id = b + 1;
+    }
+    if (id <= _lastBatchId) id = _lastBatchId + 1;
+    return _lastBatchId = id;
+  }
+
   /// Saves a bulk split, first removing [replace] batches (so a salary isn't counted twice).
   Future<void> saveBulk(List<Entry> entries, {Iterable<int> replace = const []}) async {
-    for (final id in replace) {
-      await repo.deleteBatch(id);
-    }
-    await repo.saveEntries(entries);
+    await repo.saveEntries(entries, replaceBatches: replace.toList()); // one transaction
     await load();
   }
 

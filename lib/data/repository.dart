@@ -11,7 +11,8 @@ abstract class BudgetRepository {
 
   /// Saves [entries] in one transaction. An entry whose personId is negative refers
   /// to `newPeople[-personId - 1]`, which is created first.
-  Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const []});
+  /// Also deletes every entry of [replaceBatches] in the same transaction (bulk re-split).
+  Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const [], List<int> replaceBatches = const []});
   Future<void> deleteEntry(int id);
 
   /// Deletes every entry of one bulk split. Returns how many were removed.

@@ -77,7 +77,7 @@ class BulkEntryController extends ChangeNotifier {
       month: month,
       kind: kind,
       category: category,
-      batchId: app.clock().microsecondsSinceEpoch,
+      batchId: app.newBatchId(),
       fromDay: firstDay,
     );
     _set(() => saving = true);

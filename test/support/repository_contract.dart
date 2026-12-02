@@ -74,6 +74,56 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
     });
   });
 
+  group('bulk splits (batchId)', () {
+    List<Entry> batch(int id, int rupees, List<int> days, {EntryKind kind = EntryKind.income, String cat = 'Salary'}) => [
+          for (final d in days)
+            Entry(kind: kind, amountPaise: rs(rupees), day: nov(d), category: cat, batchId: id, note: 'Monthly split'),
+        ];
+
+    test('batchId round-trips; manual entries read back with null batchId', () async {
+      await repo.saveEntries([...batch(1700000000000001, 945, [1, 2, 3]), exp(50, n(2))]);
+      final all = await repo.entriesBetween(nov(1), nov(30));
+      expect(all.length, 4);
+      final bulk = all.where((x) => x.isBulk).toList();
+      expect(bulk.length, 3);
+      expect(bulk.every((x) => x.batchId == 1700000000000001), isTrue, reason: 'large (µs epoch) ids survive');
+      expect(bulk.every((x) => x.note == 'Monthly split' && x.category == 'Salary'), isTrue);
+      expect(all.where((x) => !x.isBulk).single.batchId, isNull);
+      final viaKinds = await repo.entriesOfKinds({EntryKind.income});
+      expect(viaKinds.every((x) => x.batchId == 1700000000000001), isTrue);
+    });
+
+    test('deleteBatch removes only that batch and returns the count', () async {
+      await repo.saveEntries([
+        ...batch(11, 945, [1, 2, 3, 4]),
+        ...batch(22, 100, [1, 2], cat: 'AU'),
+        exp(50, n(1)),
+        inc(1000, n(1)),
+      ]);
+      expect(await repo.deleteBatch(11), 4);
+      final left = await repo.entriesBetween(0, 1 << 30);
+      expect(left.length, 4);
+      expect(left.where((x) => x.batchId == 11), isEmpty);
+      expect(left.where((x) => x.batchId == 22).length, 2);
+      expect(left.where((x) => !x.isBulk).length, 2, reason: 'manual entries untouched');
+      expect(await repo.deleteBatch(11), 0, reason: 'already gone');
+      expect(await repo.deleteBatch(999), 0, reason: 'unknown id');
+      expect(await repo.deleteBatch(22), 2);
+      expect((await repo.entriesBetween(0, 1 << 30)).length, 2);
+    });
+
+    test('renaming a category keeps batchId on its bulk expense entries', () async {
+      final rent = await repo.addCategory('Rent', Need.need);
+      await repo.saveEntries([...batch(33, 500, [1, 2, 3], kind: EntryKind.expense, cat: 'Rent'), exp(10, n(4), 'Rent')]);
+      await repo.updateCategory(rent.copyWith(name: 'Home rent'));
+      final all = await repo.entriesBetween(0, 1 << 30);
+      expect(all.every((x) => x.category == 'Home rent'), isTrue);
+      expect(all.where((x) => x.batchId == 33).length, 3);
+      expect(all.where((x) => !x.isBulk).length, 1);
+      expect(await repo.deleteBatch(33), 3);
+    });
+  });
+
   group('categories', () {
     test('addCategory returns the saved category; list is by name, case-insensitive', () async {
       final outing = await repo.addCategory('Outing', Need.want);

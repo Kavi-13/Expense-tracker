@@ -1,4 +1,5 @@
 import 'package:budget_tracker/core/format.dart';
+import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:budget_tracker/models/month_summary.dart';
@@ -86,6 +87,50 @@ void main() {
       expect(s.dayState(31), DayState.logged);
       expect(s.dayState(30), DayState.missed);
       expect(s.missedDays.length, 30);
+    });
+
+    test('a month with only a salary split: every past day is missed, income includes the split', () {
+      final split = BulkSplit.entries(
+          totalPaise: rs(28350), month: DateTime(2026, 11), kind: EntryKind.income, category: 'Salary', batchId: 1);
+      final s = summary(split);
+      expect(s.income, rs(28350));
+      expect(s.incomeByCategory, {'Salary': rs(28350)});
+      expect(s.spent, 0);
+      expect(s.missedDays, [for (var d = 1; d <= 24; d++) d]);
+      expect(s.loggedDayCount, 0);
+      expect(s.dayState(25), DayState.future);
+      expect(s.keptRatio, 1.0);
+    });
+
+    test('past month with only a split: all days missed', () {
+      final oct = DateTime(2026, 10);
+      final split = BulkSplit.entries(totalPaise: rs(31000), month: oct, kind: EntryKind.income, category: 'Salary', batchId: 1);
+      final s = summary(split, month: oct);
+      expect(s.missedDays.length, 31);
+      expect(s.income, rs(31000));
+    });
+
+    test('a day with a split + a manual expense is logged; split + no-spend is no-spend', () {
+      final split = BulkSplit.entries(
+          totalPaise: rs(28350), month: DateTime(2026, 11), kind: EntryKind.income, category: 'Salary', batchId: 1);
+      final s = summary([...split, exp(120, n(5)), inc(500, n(6), 'Gift')], noSpend: {nov(7)});
+      expect(s.dayState(5), DayState.logged);
+      expect(s.dayState(6), DayState.logged, reason: 'a manual income counts');
+      expect(s.dayState(7), DayState.noSpend);
+      expect(s.dayState(4), DayState.missed);
+      expect(s.loggedDayCount, 3);
+      expect(s.missedDays.length, 21);
+      expect(s.income, rs(28350 + 500));
+      expect(s.spent, rs(120));
+      expect(s.dailySpent, {5: rs(120)});
+    });
+
+    test('a bulk expense split counts in spent but does not log days', () {
+      final rent = BulkSplit.entries(
+          totalPaise: rs(15000), month: DateTime(2026, 11), kind: EntryKind.expense, category: 'Rent', batchId: 2);
+      final s = summary(rent);
+      expect(s.spent, rs(15000));
+      expect(s.missedDays.length, 24);
     });
 
     test('future month: everything future', () {

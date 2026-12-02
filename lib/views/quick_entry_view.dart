@@ -5,7 +5,9 @@ import '../controllers/app_controller.dart';
 import '../controllers/quick_entry_controller.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../controllers/view_models.dart';
 import '../models/entry.dart';
+import 'bulk_entry_view.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/category_editor.dart';
 import 'widgets/collapsible_section.dart';
@@ -166,6 +168,7 @@ class _SavedCard extends StatelessWidget {
   const _SavedCard(this.saved);
 
   Future<void> _delete(BuildContext context, QuickEntryController c, Entry e) async {
+    if (e.isBulk) return _deleteBulk(context, c, e);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -184,6 +187,37 @@ class _SavedCard extends StatelessWidget {
     if (ok == true && e.id != null) await c.deleteSaved(e.id!);
   }
 
+  /// A split entry: delete just this day, or undo the whole monthly split.
+  Future<void> _deleteBulk(BuildContext context, QuickEntryController c, Entry e) async {
+    final batch = c.app.batchById(e.batchId!);
+    final whole = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete just this day, or the whole split?'),
+        content: Text(batch == null
+            ? '${c.savedLabel(e)} · ${inr(e.amountPaise)} is part of a monthly split.'
+            : '${c.savedLabel(e)} · ${inr(e.amountPaise)} is part of a split of ${inr(batch.total)} '
+                'over ${batch.days} days (${batch.range}).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Just this day')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.expense),
+            child: const Text('Whole split'),
+          ),
+        ],
+      ),
+    );
+    if (whole == null) return;
+    if (whole) {
+      final n = await c.deleteBatch(e.batchId!);
+      if (context.mounted) toast(context, 'Removed the split from $n ${n == 1 ? 'day' : 'days'}');
+    } else if (e.id != null) {
+      await c.deleteSaved(e.id!);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.read<QuickEntryController>();
@@ -197,7 +231,12 @@ class _SavedCard extends StatelessWidget {
             const SizedBox(width: AppSpace.sm),
             Text(e.kind.label, style: AppText.body.copyWith(color: AppColors.text)),
             const SizedBox(width: AppSpace.sm),
-            Expanded(child: Text(c.savedLabel(e), style: AppText.small, overflow: TextOverflow.ellipsis)),
+            Expanded(
+              child: Row(children: [
+                Flexible(child: Text(c.savedLabel(e), style: AppText.small, overflow: TextOverflow.ellipsis)),
+                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), const Tag('Split', color: AppColors.accent)],
+              ]),
+            ),
             Text(inr(e.amountPaise), style: AppText.num),
             IconButton(
               tooltip: 'Delete entry',
@@ -239,14 +278,24 @@ class _SectionBody extends StatelessWidget {
           ),
         ),
       for (var i = 0; i < rows.length; i++) _RowEditor(key: ObjectKey(rows[i]), section: section, index: i),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
+      Wrap(spacing: AppSpace.sm, children: [
+        TextButton.icon(
           onPressed: () => c.addRow(section),
           icon: const Icon(Icons.add, size: 20),
           label: const Text('Add row'),
         ),
-      ),
+        if (section == EntrySection.income)
+          TextButton.icon(
+            onPressed: () {
+              // Close the sheet, then open Bulk entry on the same navigator (same month).
+              final nav = Navigator.of(context);
+              nav.pop();
+              nav.push(MaterialPageRoute<void>(builder: (_) => const BulkEntryView()));
+            },
+            icon: const Icon(Icons.event_repeat, size: 20),
+            label: const Text('Monthly split…'),
+          ),
+      ]),
     ]);
   }
 }
