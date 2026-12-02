@@ -31,7 +31,8 @@ class MonthSummary {
     return m;
   }();
 
-  late final Set<int> _daysWithEntries = {for (final e in entries) fromDayKey(e.day).day};
+  /// Days the user logged by hand. Bulk-split entries (e.g. salary ÷ 30) don't count.
+  late final Set<int> _daysWithEntries = {for (final e in entries) if (!e.isBulk) fromDayKey(e.day).day};
 
   MonthSummary({
     required DateTime month,

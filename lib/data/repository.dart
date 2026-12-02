@@ -14,6 +14,9 @@ abstract class BudgetRepository {
   Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const []});
   Future<void> deleteEntry(int id);
 
+  /// Deletes every entry of one bulk split. Returns how many were removed.
+  Future<int> deleteBatch(int batchId);
+
   Future<List<Person>> people();
 
   // ---- user-created expense categories ----

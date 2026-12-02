@@ -10,7 +10,7 @@ class SqfliteRepository implements BudgetRepository {
   final Database _db;
   SqfliteRepository._(this._db);
 
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   /// [now] decides which month old (v1, month-less) budgets are moved into.
   static Future<SqfliteRepository> open({String name = 'budget.db', DateTime? now}) async {
@@ -27,14 +27,20 @@ class SqfliteRepository implements BudgetRepository {
           day INTEGER NOT NULL,
           category TEXT,
           person_id INTEGER REFERENCES people(id),
-          note TEXT NOT NULL DEFAULT '')''');
+          note TEXT NOT NULL DEFAULT '',
+          batch_id INTEGER)''');
         await db.execute('CREATE INDEX idx_entries_day ON entries(day)');
+        await db.execute('CREATE INDEX idx_entries_batch ON entries(batch_id)');
         await db.execute('CREATE TABLE no_spend(day INTEGER PRIMARY KEY)');
         await db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL)');
         await _createV2Tables(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
+        if (from < 3) {
+          await db.execute('ALTER TABLE entries ADD COLUMN batch_id INTEGER');
+          await db.execute('CREATE INDEX idx_entries_batch ON entries(batch_id)');
+        }
       },
     );
     return SqfliteRepository._(db);
@@ -114,6 +120,9 @@ class SqfliteRepository implements BudgetRepository {
 
   @override
   Future<void> deleteEntry(int id) => _db.delete('entries', where: 'id = ?', whereArgs: [id]);
+
+  @override
+  Future<int> deleteBatch(int batchId) => _db.delete('entries', where: 'batch_id = ?', whereArgs: [batchId]);
 
   @override
   Future<List<Person>> people() async =>

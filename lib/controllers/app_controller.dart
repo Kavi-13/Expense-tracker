@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/format.dart';
 import '../data/repository.dart';
+import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
 import '../models/insights.dart';
@@ -145,6 +146,24 @@ class AppController extends ChangeNotifier {
     await repo.saveEntries(entries, newPeople: newPeople);
     if (entries.isNotEmpty) await repo.setNoSpend(entries.first.day, false);
     await load();
+  }
+
+  /// Bulk splits saved in the viewed month.
+  List<Batch> get batchesInMonth => Batch.from(summary.entries);
+
+  /// Saves a bulk split, first removing [replace] batches (so a salary isn't counted twice).
+  Future<void> saveBulk(List<Entry> entries, {Iterable<int> replace = const []}) async {
+    for (final id in replace) {
+      await repo.deleteBatch(id);
+    }
+    await repo.saveEntries(entries);
+    await load();
+  }
+
+  Future<int> deleteBatch(int batchId) async {
+    final n = await repo.deleteBatch(batchId);
+    await load();
+    return n;
   }
 
   Future<void> deleteEntry(int id) async {

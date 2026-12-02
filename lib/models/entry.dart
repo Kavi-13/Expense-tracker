@@ -23,6 +23,11 @@ class Entry {
   final int? personId;
   final String note;
 
+  /// Set on entries created together by a bulk split (e.g. monthly salary spread over
+  /// every day). Lets the batch be shown, replaced or undone as one, and keeps these
+  /// auto-entries from counting as "logged" days.
+  final int? batchId;
+
   const Entry({
     this.id,
     required this.kind,
@@ -31,16 +36,20 @@ class Entry {
     this.category,
     this.personId,
     this.note = '',
+    this.batchId,
   });
 
-  Entry copyWith({int? id, int? personId}) => Entry(
+  bool get isBulk => batchId != null;
+
+  Entry copyWith({int? id, int? personId, String? category}) => Entry(
         id: id ?? this.id,
         kind: kind,
         amountPaise: amountPaise,
         day: day,
-        category: category,
+        category: category ?? this.category,
         personId: personId ?? this.personId,
         note: note,
+        batchId: batchId,
       );
 
   Map<String, Object?> toMap() => {
@@ -51,6 +60,7 @@ class Entry {
         'category': category,
         'person_id': personId,
         'note': note,
+        'batch_id': batchId,
       };
 
   factory Entry.fromMap(Map<String, Object?> m) => Entry(
@@ -61,6 +71,7 @@ class Entry {
         category: m['category'] as String?,
         personId: m['person_id'] as int?,
         note: (m['note'] as String?) ?? '',
+        batchId: m['batch_id'] as int?,
       );
 }
 

@@ -41,12 +41,20 @@ class MemoryRepository implements BudgetRepository {
         category: e.category,
         personId: pid != null && pid < 0 ? ids[-pid - 1] : pid,
         note: e.note,
+        batchId: e.batchId,
       ));
     }
   }
 
   @override
   Future<void> deleteEntry(int id) async => _entries.removeWhere((e) => e.id == id);
+
+  @override
+  Future<int> deleteBatch(int batchId) async {
+    final before = _entries.length;
+    _entries.removeWhere((e) => e.batchId == batchId);
+    return before - _entries.length;
+  }
 
   @override
   Future<List<Person>> people() async =>
@@ -78,7 +86,7 @@ class MemoryRepository implements BudgetRepository {
       for (var j = 0; j < _entries.length; j++) {
         final e = _entries[j];
         if (e.kind == EntryKind.expense && e.category == oldName) {
-          _entries[j] = Entry(id: e.id, kind: e.kind, amountPaise: e.amountPaise, day: e.day, category: c.name, personId: e.personId, note: e.note);
+          _entries[j] = e.copyWith(category: c.name);
         }
       }
       for (final m in _budgets.values) {
