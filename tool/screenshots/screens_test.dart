@@ -1,0 +1,132 @@
+// Renders real-app screenshots for the design canvas (not part of the test suite).
+// Run: flutter test tool/screenshots/screens_test.dart --update-goldens
+import 'dart:io';
+
+import 'package:budget_tracker/app.dart';
+import 'package:budget_tracker/controllers/app_controller.dart';
+import 'package:budget_tracker/controllers/nav_controller.dart';
+import 'package:budget_tracker/core/format.dart';
+import 'package:budget_tracker/data/memory_repository.dart';
+import 'package:budget_tracker/data/repository.dart';
+import 'package:budget_tracker/models/bulk_split.dart';
+import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/views/bulk_entry_view.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../test/support/fixtures.dart';
+
+const _w = 412.0, _h = 1400.0;
+
+Future<void> _loadFonts() async {
+  final geist = FontLoader('Geist');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+    geist.addFont(rootBundle.load('assets/fonts/Geist-$w.ttf'));
+  }
+  await geist.load();
+  final icons = FontLoader('MaterialIcons');
+  icons.addFont(Future.value(ByteData.sublistView(File(
+          'build/app/intermediates/flutter/debug/flutter_assets/fonts/MaterialIcons-Regular.otf')
+      .readAsBytesSync())));
+  await icons.load();
+}
+
+/// Six months of history before the sample November, so trends and the score have data.
+Future<void> _seedHistory(BudgetRepository repo) async {
+  var batch = 1;
+  for (var m = 5; m >= 1; m--) {
+    final month = addMonths(DateTime(2026, 11), -m);
+    final days = daysInMonth(month);
+    await repo.saveEntries([
+      ...BulkSplit.entries(totalPaise: rs(28350), month: month, kind: EntryKind.income, category: 'Salary', batchId: batch++),
+      inc(15000, DateTime(month.year, month.month, 2), 'AU'),
+      inv(7500, DateTime(month.year, month.month, 2), 'Mutual fund SIP'),
+      inv(2000, DateTime(month.year, month.month, 15), 'Emergency fund'),
+      for (var d = 1; d <= days; d++)
+        if (d % 9 != 0) exp(d % 7 == 0 ? 2400 : 420 + (d * 37) % 300, DateTime(month.year, month.month, d),
+            ['Food & groceries', 'Transport', 'Family', 'Outing', 'Shopping', 'Recharge & bills'][d % 6]),
+    ]);
+  }
+}
+
+Future<AppController> _app() async {
+  final repo = MemoryRepository();
+  await seedSample(repo);
+  await _seedHistory(repo);
+  await repo.setInt(SettingKeys.investGoal, rs(7500));
+  final app = AppController(repo, clock: () => DateTime(2026, 11, 24));
+  await app.load();
+  return app;
+}
+
+Widget _shell(AppController app, NavController nav) => MultiProvider(
+      providers: [ChangeNotifierProvider.value(value: app), ChangeNotifierProvider.value(value: nav)],
+      child: const BudgetApp(),
+    );
+
+void main() {
+  setUpAll(_loadFonts);
+
+  for (final dark in [false, true]) {
+    final mode = dark ? 'dark' : 'light';
+    for (final tab in AppTab.values) {
+      testWidgets('$mode ${tab.name}', (tester) async {
+        tester.view
+          ..physicalSize = const Size(_w * 2, _h * 2)
+          ..devicePixelRatio = 2;
+        tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        });
+        late AppController app;
+        await tester.runAsync(() async => app = await _app());
+        final nav = NavController()..go(tab);
+        await tester.pumpWidget(_shell(app, nav));
+        await tester.pumpAndSettle();
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_${tab.index + 1}_${tab.name}.png'));
+      });
+    }
+
+    testWidgets('$mode quick entry', (tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, _h * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      await tester.runAsync(() async => app = await _app());
+      await tester.pumpWidget(_shell(app, NavController()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Quick entry for today'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_6_quick_entry.png'));
+    });
+
+    testWidgets('$mode bulk entry', (tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, _h * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      await tester.runAsync(() async => app = await _app());
+      await tester.pumpWidget(_shell(app, NavController()));
+      await tester.pumpAndSettle();
+      final ctx = tester.element(find.byType(Scaffold).first);
+      openBulkEntry(ctx);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '28350');
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_7_bulk_entry.png'));
+    });
+  }
+}
