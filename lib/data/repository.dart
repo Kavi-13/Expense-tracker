@@ -62,6 +62,13 @@ class SettingKeys {
   /// Appearance: ThemePref.index (0 system, 1 light, 2 dark). Default light (brand look).
   static const themePref = 'theme_pref';
 
+  /// Daily reminder (see models/reminder_plan.dart). Booleans stored as 0/1.
+  static const reminderEnabled = 'reminder_enabled';
+  static const reminderMinute = 'reminder_minute'; // minute of day, default 21:00
+  static const reminderDays = 'reminder_days'; // weekday bitmask, bit0 = Monday
+  static const reminderMissed = 'reminder_missed';
+  static const reminderBatteryTipShown = 'reminder_battery_tip';
+
   /// Day of the month the salary arrives (1–31, default 1). Used by pay-yourself-first (A9).
   static const payday = 'payday';
   static const paydayDefault = 1;

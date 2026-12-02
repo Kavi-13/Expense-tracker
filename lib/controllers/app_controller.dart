@@ -223,6 +223,13 @@ class AppController extends ChangeNotifier {
     return _trendEntries.where((e) => e.day == k).toList();
   }
 
+  /// True when [day] has a manual (non-bulk) entry or is marked "Nothing spent" —
+  /// the Home calendar's rule. Only days inside the loaded 14 months are known.
+  bool isDayLogged(DateTime day) {
+    final k = dayKey(day);
+    return _noSpend.contains(k) || _trendEntries.any((e) => e.day == k && !e.isBulk);
+  }
+
   bool isNoSpend(DateTime day) => _noSpend.contains(dayKey(day));
 
   Person? personById(int? id) => id == null ? null : people.where((p) => p.id == id).firstOrNull;
