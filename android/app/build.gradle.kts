@@ -5,6 +5,12 @@ plugins {
 }
 
 android {
+    // Compress native libs so the APK is small enough to share (≈18 MB → ≈8 MB).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
     namespace = "com.kavi.budget_tracker"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
