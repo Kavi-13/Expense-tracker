@@ -14,6 +14,7 @@ void main() {
     today: today,
     entries: entries,
     budgets: SampleMonth.budgets,
+    categoryKinds: SampleMonth.categoryKinds,
     noSpendDays: SampleMonth.noSpend(),
   );
   final ledger = Ledger.from([SampleMonth.ravi], SampleMonth.ledgerEntries());

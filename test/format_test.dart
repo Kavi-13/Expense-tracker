@@ -107,4 +107,26 @@ void main() {
     expect(addMonths(DateTime(2026, 1), -1), DateTime(2025, 12));
     expect(addMonths(DateTime(2026, 11), 2), DateTime(2027, 1));
   });
+
+  group('monthKey', () {
+    test('yyyymm, ignoring day and time', () {
+      expect(monthKey(DateTime(2026, 11, 24, 18)), 202611);
+      expect(monthKey(DateTime(2026, 1, 1)), 202601);
+      expect(monthKey(DateTime(2026, 12, 31)), 202612);
+    });
+
+    test('round trip incl. December and January', () {
+      for (final m in [DateTime(2025, 12), DateTime(2026, 1), DateTime(2026, 11), DateTime(2026, 12), DateTime(2027, 1)]) {
+        expect(fromMonthKey(monthKey(m)), m);
+      }
+      expect(fromMonthKey(202612), DateTime(2026, 12));
+      expect(fromMonthKey(202701), DateTime(2027, 1));
+      expect(monthKey(addMonths(fromMonthKey(202612), 1)), 202701);
+      expect(monthKey(addMonths(fromMonthKey(202601), -1)), 202512);
+    });
+
+    test('keys order like months', () {
+      expect(monthKey(DateTime(2025, 12)) < monthKey(DateTime(2026, 1)), isTrue);
+    });
+  });
 }

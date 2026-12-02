@@ -72,6 +72,11 @@ class SqfliteRepository implements BudgetRepository {
       await txn.execute(
           'INSERT INTO budgets(month, category, limit_amount) SELECT ?, category, limit_amount FROM budgets_v1 WHERE limit_amount > 0',
           [currentMonth]);
+      // Same name in different case ("outing" vs "Outing") → one category; point everything at its spelling.
+      const canonical = '(SELECT c.name FROM categories c WHERE c.name = category COLLATE NOCASE)';
+      await txn.execute("UPDATE budgets SET category = $canonical WHERE category NOT IN (SELECT name FROM categories)");
+      await txn.execute("UPDATE entries SET category = $canonical WHERE kind = 'expense' AND category IS NOT NULL "
+          'AND category NOT IN (SELECT name FROM categories)');
       await txn.execute('DROP TABLE budgets_v1');
     });
   }

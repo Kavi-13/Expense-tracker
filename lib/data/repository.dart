@@ -1,4 +1,6 @@
 import '../models/categories.dart';
+
+export '../models/categories.dart' show DuplicateCategoryError;
 import '../models/entry.dart';
 
 /// Storage contract. Views never see this; controllers do.
@@ -46,11 +48,4 @@ abstract class BudgetRepository {
 class SettingKeys {
   SettingKeys._();
   static const investGoal = 'invest_goal_paise';
-}
-
-class DuplicateCategoryError implements Exception {
-  final String name;
-  const DuplicateCategoryError(this.name);
-  @override
-  String toString() => 'A category called "$name" already exists';
 }

@@ -7,6 +7,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/entry.dart';
 import 'widgets/amount_field.dart';
+import 'widgets/category_editor.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
 import 'widgets/person_picker.dart';
@@ -283,29 +284,13 @@ class _RowEditor extends StatelessWidget {
             segments: [for (final k in s.kinds) ButtonSegment(value: k, label: Text(modeLabel(k)))],
             selected: {row.kind},
             onSelectionChanged: (v) => c.setKind(s, i, v.first),
-            style: SegmentedButton.styleFrom(
-              minimumSize: const Size(44, 44),
-              selectedBackgroundColor: AppColors.selected,
-              selectedForegroundColor: AppColors.text,
-              foregroundColor: AppColors.textSoft,
-              side: const BorderSide(color: AppColors.outline),
-            ),
+            style: segmentedStyle,
           ),
           const SizedBox(height: AppSpace.sm),
         ],
         _RowLayout(
           left: row.kind.needsCategory
-              ? DropdownButtonFormField<String>(
-                  initialValue: row.category,
-                  isExpanded: true,
-                  hint: const Text('Pick'),
-                  dropdownColor: AppColors.surfaceHigh,
-                  items: [
-                    for (final cat in c.categoriesFor(s))
-                      DropdownMenuItem(value: cat, child: Text(cat, overflow: TextOverflow.ellipsis)),
-                  ],
-                  onChanged: (v) => v == null ? null : c.setCategory(s, i, v),
-                )
+              ? _CategoryDropdown(section: s, index: i)
               : PersonPicker(
                   value: row.person,
                   onChanged: (p) => c.setPerson(s, i, p),
@@ -340,6 +325,61 @@ class _RowEditor extends StatelessWidget {
             ),
           ),
       ]),
+    );
+  }
+}
+
+/// Category picker for one row. Expense rows end with "+ New category…", which opens
+/// the shared category editor and selects the new category on save.
+class _CategoryDropdown extends StatefulWidget {
+  final EntrySection section;
+  final int index;
+  const _CategoryDropdown({required this.section, required this.index});
+
+  @override
+  State<_CategoryDropdown> createState() => _CategoryDropdownState();
+}
+
+class _CategoryDropdownState extends State<_CategoryDropdown> {
+  static const _newValue = '\u0000new';
+
+  /// Bumped after the editor closes so the field drops the "+ New category…" pick.
+  int _resets = 0;
+
+  Future<void> _createNew(QuickEntryController c) async {
+    await showCategoryEditor(
+      context,
+      onCreate: (name, kind) => c.createCategoryForRow(widget.index, name, kind),
+    );
+    if (mounted) setState(() => _resets++);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<QuickEntryController>();
+    final s = widget.section, i = widget.index;
+    final row = c.rows[s]![i];
+    final cats = c.categoriesFor(s);
+    final canCreate = s == EntrySection.expense;
+    final value = cats.contains(row.category) ? row.category : null;
+    return DropdownButtonFormField<String>(
+      key: ValueKey('$value#$_resets'),
+      initialValue: value,
+      isExpanded: true,
+      hint: Text(canCreate && cats.isEmpty ? 'Create a category' : 'Pick', overflow: TextOverflow.ellipsis),
+      dropdownColor: AppColors.surfaceHigh,
+      items: [
+        for (final cat in cats) DropdownMenuItem(value: cat, child: Text(cat, overflow: TextOverflow.ellipsis)),
+        if (canCreate)
+          DropdownMenuItem(
+            value: _newValue,
+            child: Text('+ New category…', style: AppText.rowLabel.copyWith(color: AppColors.accent), overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) {
+        if (v == null) return;
+        v == _newValue ? _createNew(c) : c.setCategory(s, i, v);
+      },
     );
   }
 }

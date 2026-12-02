@@ -1,112 +1,164 @@
-import 'dart:io';
-
-import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/data/sqflite_repository.dart';
+import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/fixtures.dart';
+import 'support/sqlite.dart';
+
+// Behaviour shared with MemoryRepository lives in support/repository_contract.dart.
+// This file covers what only SQLite has: the schema and the v1 → v2 migration.
+
+/// Builds a database file with the v1 schema (budgets without a month) at [name].
+Future<void> createV1(String name, {required List<Entry> entries, required Map<String, int> budgets}) async {
+  final path = p.join(await getDatabasesPath(), name);
+  final db = await databaseFactoryFfi.openDatabase(path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT)');
+          await db.execute('''CREATE TABLE entries(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            amount INTEGER NOT NULL CHECK(amount > 0),
+            day INTEGER NOT NULL,
+            category TEXT,
+            person_id INTEGER REFERENCES people(id),
+            note TEXT NOT NULL DEFAULT '')''');
+          await db.execute('CREATE INDEX idx_entries_day ON entries(day)');
+          await db.execute('CREATE TABLE budgets(category TEXT PRIMARY KEY, limit_amount INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE no_spend(day INTEGER PRIMARY KEY)');
+          await db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value INTEGER NOT NULL)');
+        },
+      ));
+  for (final e in entries) {
+    await db.insert('entries', e.toMap()..remove('id'));
+  }
+  for (final b in budgets.entries) {
+    await db.insert('budgets', {'category': b.key, 'limit_amount': b.value});
+  }
+  await db.close();
+}
+
+/// sqflite keeps one instance per path; closing it lets the next open read the file afresh.
+Future<void> closeDb(String name) async =>
+    (await databaseFactoryFfi.openDatabase(p.join(await getDatabasesPath(), name))).close();
+
+Future<List<String>> tables(String name) async {
+  final db = await databaseFactoryFfi.openDatabase(p.join(await getDatabasesPath(), name));
+  final rows = await db.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
+  return [for (final r in rows) r['name'] as String];
+}
+
+Future<int> userVersion(String name) async {
+  final db = await databaseFactoryFfi.openDatabase(p.join(await getDatabasesPath(), name));
+  return db.getVersion();
+}
 
 void main() {
-  sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfi;
+  final freshDb = useTempSqlite();
 
-  late SqfliteRepository repo;
-  late Directory dir;
-  var dbCount = 0;
-  setUpAll(() async {
-    dir = await Directory.systemTemp.createTemp('budget_db_test');
-    await databaseFactory.setDatabasesPath(dir.path);
-  });
-  tearDownAll(() => dir.delete(recursive: true));
-  // A fresh database file per test.
-  setUp(() async => repo = await SqfliteRepository.open(name: 'test_${dbCount++}.db'));
-
-  test('saveEntries resolves negative person ids in one transaction', () async {
-    await repo.saveEntries([
-      e(EntryKind.lent, 500, n(1), person: -1),
-      e(EntryKind.borrowed, 200, n(1), person: -2),
-      e(EntryKind.repayment, 100, n(2), person: -1),
-      exp(50, n(2), 'Outing'),
-    ], newPeople: [const Person(name: 'Ravi', phone: '98'), const Person(name: 'asha')]);
-    final people = await repo.people();
-    expect(people.map((p) => p.name), ['asha', 'Ravi']); // NOCASE order
-    final ravi = people.firstWhere((p) => p.name == 'Ravi');
-    final asha = people.firstWhere((p) => p.name == 'asha');
-    expect(ravi.phone, '98');
-    final all = await repo.entriesBetween(nov(1), nov(30));
-    expect(all.length, 4);
-    expect(all.where((x) => x.kind == EntryKind.lent).single.personId, ravi.id);
-    expect(all.where((x) => x.kind == EntryKind.repayment).single.personId, ravi.id);
-    expect(all.where((x) => x.kind == EntryKind.borrowed).single.personId, asha.id);
-    expect(all.first.day, nov(2), reason: 'day DESC');
-    final ex = all.firstWhere((x) => x.kind == EntryKind.expense);
-    expect(ex.category, 'Outing');
-    expect(ex.amountPaise, rs(50));
-    expect(ex.note, '');
-    expect(ex.id, isNotNull);
+  test('a new database is created at schema v2', () async {
+    final name = freshDb();
+    final repo = await SqfliteRepository.open(name: name);
+    expect(await userVersion(name), SqfliteRepository.schemaVersion);
+    expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
+    expect(await repo.categories(), isEmpty, reason: 'no predefined expense categories');
   });
 
-  test('saveEntries rolls back on a bad row', () async {
+  test('budgets table rejects a zero limit (CHECK)', () async {
+    final name = freshDb();
+    await SqfliteRepository.open(name: name);
+    final db = await databaseFactoryFfi.openDatabase(p.join(await getDatabasesPath(), name));
     await expectLater(
-      repo.saveEntries([
-        e(EntryKind.lent, 500, n(1), person: -1),
-        const Entry(kind: EntryKind.expense, amountPaise: 0, day: 1), // CHECK(amount > 0)
-      ], newPeople: [const Person(name: 'Ravi')]),
-      throwsA(anything),
+      db.insert('budgets', {'month': 202611, 'category': 'X', 'limit_amount': 0}),
+      throwsA(isA<DatabaseException>()),
     );
-    expect(await repo.people(), isEmpty);
-    expect(await repo.entriesBetween(0, 1 << 30), isEmpty);
   });
 
-  test('entriesBetween bounds and deleteEntry', () async {
-    await repo.saveEntries([exp(1, DateTime(2026, 10, 31)), exp(2, n(1)), exp(3, n(30)), exp(4, DateTime(2026, 12, 1))]);
-    final nov2026 = await repo.entriesBetween(nov(1), nov(30));
-    expect(nov2026.map((x) => x.amountPaise), [rs(3), rs(2)]);
-    await repo.deleteEntry(nov2026.first.id!);
-    expect((await repo.entriesBetween(nov(1), nov(30))).single.amountPaise, rs(2));
-  });
+  group('migration v1 → v2', () {
+    late String name;
+    late SqfliteRepository repo;
+    final v1Entries = [
+      exp(100, n(3), 'Food & groceries'),
+      exp(200, n(4), 'Outing'),
+      exp(300, n(5), 'Transport'),
+      exp(50, n(6), 'Health'),
+      exp(70, n(7), 'Gym'), // user-ish name: want
+      exp(80, n(8), 'Food & groceries'),
+      inc(5000, n(1), 'Salary'), // income categories are not expense categories
+      inc(1000, n(2), 'Gift'),
+      inv(700, n(2), 'Stocks'),
+      const Entry(kind: EntryKind.expense, amountPaise: 900, day: 20000), // no category
+    ];
+    const v1Budgets = {
+      'Food & groceries': 600000,
+      'Recharge & bills': 150000, // budget only, never spent
+      'Shopping': 500000, // budget only, want
+      'Family': 0, // a zero limit is not carried over
+    };
 
-  test('entriesOfKinds', () async {
-    await repo.saveEntries([
-      inv(100, n(5)),
-      exp(1, n(1)),
-      inv(200, n(1)),
-      e(EntryKind.lent, 5, n(3), person: -1),
-    ], newPeople: [const Person(name: 'X')]);
-    final invs = await repo.entriesOfKinds({EntryKind.investment});
-    expect(invs.map((x) => x.amountPaise), [rs(200), rs(100)], reason: 'ascending day');
-    final ledger = await repo.entriesOfKinds({EntryKind.lent, EntryKind.repayment});
-    expect(ledger.single.kind, EntryKind.lent);
-    expect(await repo.entriesOfKinds({}), isEmpty);
-  });
+    setUp(() async {
+      name = freshDb();
+      await createV1(name, entries: v1Entries, budgets: v1Budgets);
+      repo = await SqfliteRepository.open(name: name, now: DateTime(2026, 12, 2));
+    });
 
-  test('budgets upsert and delete', () async {
-    await repo.setBudget('Outing', 100);
-    await repo.setBudget('Outing', 250);
-    await repo.setBudget('Transport', 50);
-    expect(await repo.budgets(), {'Outing': 250, 'Transport': 50});
-    await repo.setBudget('Outing', 0);
-    await repo.setBudget('Nope', -1);
-    expect(await repo.budgets(), {'Transport': 50});
-  });
+    test('creates categories from expense entries and old budgets with Need/Want', () async {
+      final kinds = {for (final c in await repo.categories()) c.name: c.kind};
+      expect(kinds, {
+        'Family': Need.need,
+        'Food & groceries': Need.need,
+        'Gym': Need.want,
+        'Health': Need.need,
+        'Outing': Need.want,
+        'Recharge & bills': Need.need,
+        'Shopping': Need.want,
+        'Transport': Need.need,
+      });
+      expect((await repo.categories()).every((c) => !c.archived), isTrue);
+    });
 
-  test('noSpend days', () async {
-    await repo.setNoSpend(nov(3), true);
-    await repo.setNoSpend(nov(3), true); // idempotent
-    await repo.setNoSpend(nov(4), true);
-    await repo.setNoSpend(nov(30) + 1, true);
-    expect(await repo.noSpendDays(nov(1), nov(30)), {nov(3), nov(4)});
-    await repo.setNoSpend(nov(3), false);
-    expect(await repo.noSpendDays(nov(1), nov(30)), {nov(4)});
-  });
+    test('moves old budgets into the current month (202612) only', () async {
+      expect(await repo.budgets(202612), {
+        'Food & groceries': 600000,
+        'Recharge & bills': 150000,
+        'Shopping': 500000,
+      });
+      expect(await repo.budgets(202611), isEmpty);
+      expect(await repo.latestBudgetMonthBefore(202612), isNull);
+      expect(await repo.latestBudgetMonthBefore(202701), 202612);
+    });
 
-  test('settings', () async {
-    expect(await repo.getInt(SettingKeys.investGoal), 0);
-    expect(await repo.getInt('x', fallback: 7), 7);
-    await repo.setInt(SettingKeys.investGoal, 750000);
-    await repo.setInt(SettingKeys.investGoal, 800000);
-    expect(await repo.getInt(SettingKeys.investGoal), 800000);
+    test('entries are untouched', () async {
+      final all = await repo.entriesBetween(0, 1 << 30);
+      expect(all.length, v1Entries.length);
+      String key(Entry e) => '${e.kind.name}|${e.amountPaise}|${e.day}|${e.category}';
+      expect(all.map(key).toSet(), v1Entries.map(key).toSet());
+    });
+
+    test('schema is v2 and no budgets_v1 table is left', () async {
+      expect(await userVersion(name), 2);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
+    });
+
+    test('the migrated database works with the v2 API', () async {
+      final food = (await repo.categories()).firstWhere((c) => c.name == 'Food & groceries');
+      await repo.updateCategory(food.copyWith(name: 'Groceries'));
+      expect((await repo.budgets(202612))['Groceries'], 600000);
+      await expectLater(repo.addCategory('gym', Need.need), throwsA(isA<DuplicateCategoryError>()));
+    });
+
+    test('opening again is a no-op', () async {
+      await closeDb(name);
+      final again = await SqfliteRepository.open(name: name, now: DateTime(2027, 3, 1));
+      expect((await again.categories()).length, 8);
+      expect(await again.budgets(202612), hasLength(3));
+      expect(await again.budgets(202703), isEmpty);
+      expect((await again.entriesBetween(0, 1 << 30)).length, v1Entries.length);
+      expect(await userVersion(name), 2);
+    });
   });
 }

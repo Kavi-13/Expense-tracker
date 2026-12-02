@@ -1,4 +1,6 @@
 import 'package:budget_tracker/core/format.dart';
+import 'package:budget_tracker/data/repository.dart';
+import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 
 /// Rupees → paise.
@@ -19,6 +21,19 @@ DateTime n(int d) => DateTime(2026, 11, d);
 /// The design canvas' sample month: November 2026, today = 24th.
 class SampleMonth {
   static const ravi = Person(id: 1, name: 'Ravi Kumar');
+
+  /// monthKey of November 2026, the month the sample budgets belong to.
+  static const monthKey = 202611;
+
+  /// The user-created expense categories the sample uses, with their Need/Want tag.
+  static const categoryKinds = <String, Need>{
+    'Family': Need.need,
+    'Food & groceries': Need.need,
+    'Recharge & bills': Need.need,
+    'Transport': Need.need,
+    'Outing': Need.want,
+    'Shopping': Need.want,
+  };
 
   static const budgets = <String, int>{
     'Food & groceries': 600000,
@@ -52,4 +67,22 @@ class SampleMonth {
         e(EntryKind.lent, 3500, DateTime(2026, 10, 17), person: 1),
         e(EntryKind.repayment, 2000, n(10), person: 1),
       ];
+}
+
+/// Writes the whole sample into [repo]: categories, people + entries, no-spend
+/// days and November's budgets. Ravi gets id 1, as the fixtures expect.
+Future<void> seedSample(BudgetRepository repo) async {
+  for (final c in SampleMonth.categoryKinds.entries) {
+    await repo.addCategory(c.key, c.value);
+  }
+  await repo.saveEntries(
+    [...SampleMonth.entries(), ...SampleMonth.ledgerEntries()],
+    newPeople: const [Person(name: 'Ravi Kumar')],
+  );
+  for (final d in SampleMonth.noSpend()) {
+    await repo.setNoSpend(d, true);
+  }
+  for (final b in SampleMonth.budgets.entries) {
+    await repo.setBudget(SampleMonth.monthKey, b.key, b.value);
+  }
 }

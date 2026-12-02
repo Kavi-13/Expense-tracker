@@ -3,7 +3,6 @@ import 'package:budget_tracker/controllers/app_controller.dart';
 import 'package:budget_tracker/controllers/nav_controller.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
 import 'package:budget_tracker/data/repository.dart';
-import 'package:budget_tracker/models/entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -12,16 +11,7 @@ import 'support/fixtures.dart';
 
 Future<AppController> _seededApp() async {
   final repo = MemoryRepository();
-  await repo.saveEntries(
-    [...SampleMonth.entries(), ...SampleMonth.ledgerEntries()],
-    newPeople: const [Person(name: 'Ravi Kumar')], // gets id 1, as the fixtures expect
-  );
-  for (final d in SampleMonth.noSpend()) {
-    await repo.setNoSpend(d, true);
-  }
-  for (final b in SampleMonth.budgets.entries) {
-    await repo.setBudget(b.key, b.value);
-  }
+  await seedSample(repo);
   await repo.setInt(SettingKeys.investGoal, rs(10000));
   final app = AppController(repo, clock: () => DateTime(2026, 11, 24));
   await app.load();

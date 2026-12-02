@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import 'people_view.dart';
 import 'quick_entry_view.dart';
 import 'widgets/common.dart';
+import 'widgets/copy_limits_button.dart';
 import 'widgets/day_calendar.dart';
 import 'widgets/month_bar.dart';
 
@@ -117,13 +118,23 @@ class _Hero extends StatelessWidget {
           Text(s.isCurrentMonth ? 'Spent this month' : 'Spent in $monthName', style: AppText.small),
           const SizedBox(height: 2),
           Text(inr(s.spent), style: AppText.hero),
-          Text('Set budgets to see how much is safe to spend each day.', style: AppText.body),
-          const SizedBox(height: AppSpace.sm),
-          TextButton(
-            onPressed: () => context.read<NavController>().go(AppTab.budgets),
-            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm)),
-            child: const Text('Set budgets'),
+          Text(
+            app.hasNoCategories
+                ? 'Create your spending categories and set monthly limits to see how much is safe to spend each day.'
+                : app.canCopyBudgets
+                    ? 'No limits for $monthName yet. Set them to see how much is safe to spend each day.'
+                    : 'Set budgets to see how much is safe to spend each day.',
+            style: AppText.body,
           ),
+          const SizedBox(height: AppSpace.sm),
+          Wrap(spacing: AppSpace.sm, children: [
+            if (app.canCopyBudgets && !app.hasNoCategories) const CopyLimitsButton(),
+            TextButton(
+              onPressed: () => context.read<NavController>().go(AppTab.budgets),
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm)),
+              child: Text(app.hasNoCategories ? 'Create categories' : 'Set budgets'),
+            ),
+          ]),
         ]),
       );
     }
@@ -177,7 +188,7 @@ class _BudgetCard extends StatelessWidget {
     final lines = app.budgetedLines;
     final link = TextButton(
       onPressed: () => nav.go(AppTab.budgets),
-      child: Text(lines.isEmpty ? 'Set limits' : 'Edit limits'),
+      child: Text(app.hasNoCategories ? 'Create categories' : (lines.isEmpty ? 'Set limits' : 'Edit limits')),
     );
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -188,7 +199,9 @@ class _BudgetCard extends StatelessWidget {
             for (final l in lines) ProgressRow.budget(l),
           ])
         else if (app.summary.spentByCategory.isEmpty)
-          const EmptyNote('Nothing spent yet this month')
+          EmptyNote(app.hasNoCategories
+              ? 'No categories yet. Create your own in Budgets.'
+              : (app.summary.isCurrentMonth ? 'Nothing spent yet this month' : 'Nothing spent in ${app.monthName}'))
         else
           Gap(gap: AppSpace.sm, [
             for (final MapEntry(key: c, value: v) in app.summary.spentByCategory.entries)

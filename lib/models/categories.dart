@@ -62,3 +62,11 @@ class Categories {
     return n;
   }
 }
+
+/// Thrown when a category name is already used (names are case-insensitive).
+class DuplicateCategoryError implements Exception {
+  final String name;
+  const DuplicateCategoryError(this.name);
+  @override
+  String toString() => 'A category called "$name" already exists';
+}

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../controllers/view_models.dart';
 import '../../core/theme.dart';
+import '../../models/categories.dart';
 import '../../models/entry.dart';
 import '../../models/insights.dart';
 
@@ -10,8 +11,16 @@ class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool highlight;
-  const AppCard({super.key, required this.child, this.padding = const EdgeInsets.all(AppSpace.lg), this.onTap, this.highlight = false});
+  const AppCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(AppSpace.lg),
+    this.onTap,
+    this.onLongPress,
+    this.highlight = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +32,7 @@ class AppCard extends StatelessWidget {
       color: AppColors.surface,
       shape: shape,
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child)),
+      child: InkWell(onTap: onTap, onLongPress: onLongPress, child: Padding(padding: padding, child: child)),
     );
   }
 }
@@ -204,6 +213,16 @@ extension InsightLevelStyle on InsightLevel {
   Tag get tag => Tag(label, color: color, icon: icon);
 }
 
+/// Need/Want → label, colour and tag (one mapping for the whole app).
+extension NeedStyle on Need {
+  String get label => this == Need.need ? 'Need' : 'Want';
+  Color get color => this == Need.need ? AppColors.accent : AppColors.warn;
+  Tag get tag => Tag(label, color: color);
+}
+
+/// Shown next to a category that is archived (hidden from pickers).
+const archivedTag = Tag('Archived', color: AppColors.muted);
+
 /// Entry kind → colour and short label.
 extension EntryKindStyle on EntryKind {
   Color get color => switch (this) {
@@ -288,6 +307,15 @@ class ScreenList extends StatelessWidget {
     return onRefresh == null ? list : RefreshIndicator(onRefresh: onRefresh!, child: list);
   }
 }
+
+/// Shared look for two-option SegmentedButtons (row mode, Need/Want), 44px tall.
+final segmentedStyle = SegmentedButton.styleFrom(
+  minimumSize: const Size(44, 44),
+  selectedBackgroundColor: AppColors.selected,
+  selectedForegroundColor: AppColors.text,
+  foregroundColor: AppColors.textSoft,
+  side: const BorderSide(color: AppColors.outline),
+);
 
 /// Shows a snackbar (one helper for feedback messages).
 void toast(BuildContext context, String message) =>

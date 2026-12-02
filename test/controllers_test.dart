@@ -1,9 +1,11 @@
 import 'package:budget_tracker/controllers/app_controller.dart';
 import 'package:budget_tracker/controllers/nav_controller.dart';
 import 'package:budget_tracker/controllers/quick_entry_controller.dart';
+import 'package:budget_tracker/controllers/view_models.dart';
 import 'package:budget_tracker/core/format.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
 import 'package:budget_tracker/data/repository.dart';
+import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:budget_tracker/models/insights.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +77,7 @@ void main() {
       expect(fresh.budgets, {'Outing': rs(2000)});
       expect(fresh.investGoal, rs(7500));
       expect(await repo.getInt(SettingKeys.investGoal), rs(7500));
+      expect(await repo.budgets(202611), {'Outing': rs(2000)});
       await app.setBudget('Outing', 0);
       expect(app.budgets, isEmpty);
     });
@@ -108,6 +111,171 @@ void main() {
       expect(app.ledger.totalOwedToYou, rs(3500));
       expect(app.investment.total, rs(1000));
       expect(app.personById(app.people.single.id)!.name, 'Ravi');
+    });
+  });
+
+  group('AppController budgets per month', () {
+    late MemoryRepository repo;
+    setUp(() async {
+      repo = MemoryRepository();
+      await repo.addCategory('Outing', Need.want);
+      await repo.addCategory('Transport', Need.need);
+    });
+
+    test('each month shows its own limits', () async {
+      await repo.setBudget(202610, 'Outing', rs(1000));
+      await repo.setBudget(202611, 'Outing', rs(3000));
+      await repo.setBudget(202611, 'Transport', rs(500));
+      final app = await loaded(repo);
+      expect(app.budgets, {'Outing': rs(3000), 'Transport': rs(500)});
+      expect(app.summary.budgetTotal, rs(3500));
+      await app.changeMonth(-1);
+      expect(app.budgets, {'Outing': rs(1000)});
+      expect(app.summary.budgetTotal, rs(1000));
+    });
+
+    test('setBudget writes only the viewed month', () async {
+      final app = await loaded(repo);
+      await app.changeMonth(-1);
+      await app.setBudget('Outing', rs(700));
+      expect(app.budgets, {'Outing': rs(700)});
+      expect(await repo.budgets(202610), {'Outing': rs(700)});
+      expect(await repo.budgets(202611), isEmpty);
+      await app.changeMonth(1);
+      expect(app.budgets, isEmpty);
+    });
+
+    test('previousBudgetMonth / canCopyBudgets / copyPreviousBudgets', () async {
+      final app = await loaded(repo);
+      expect(app.previousBudgetMonth, isNull);
+      expect(app.canCopyBudgets, isFalse);
+      expect(await app.copyPreviousBudgets(), 0);
+
+      await repo.setBudget(202609, 'Outing', rs(100));
+      await repo.setBudget(202609, 'Transport', rs(200));
+      await app.load();
+      expect(app.previousBudgetMonth, DateTime(2026, 9));
+      expect(app.canCopyBudgets, isTrue);
+
+      expect(await app.copyPreviousBudgets(), 2);
+      expect(app.budgets, {'Outing': rs(100), 'Transport': rs(200)});
+      expect(app.canCopyBudgets, isFalse, reason: 'month already has limits');
+      expect(await repo.budgets(202609), {'Outing': rs(100), 'Transport': rs(200)});
+      expect(await app.copyPreviousBudgets(), 0, reason: 'idempotent');
+
+      // October (no limits) offers September too
+      await app.changeMonth(-1);
+      expect(app.previousBudgetMonth, DateTime(2026, 9));
+      expect(app.canCopyBudgets, isTrue);
+    });
+
+    test('copyPreviousBudgets keeps limits already set in the viewed month', () async {
+      await repo.setBudget(202610, 'Outing', rs(100));
+      await repo.setBudget(202610, 'Transport', rs(200));
+      await repo.setBudget(202611, 'Outing', rs(999));
+      final app = await loaded(repo);
+      expect(app.canCopyBudgets, isFalse);
+      expect(app.previousBudgetMonth, DateTime(2026, 10));
+      expect(await app.copyPreviousBudgets(), 1);
+      expect(app.budgets, {'Outing': rs(999), 'Transport': rs(200)});
+    });
+  });
+
+  group('AppController categories', () {
+    test('addCategory cleans the name and reloads', () async {
+      final app = await loaded();
+      var notified = 0;
+      app.addListener(() => notified++);
+      final c = await app.addCategory('  Pet   care ', Need.need);
+      expect(c.name, 'Pet care');
+      expect(app.categories.single.name, 'Pet care');
+      expect(app.categoryNamed('pet CARE')!.kind, Need.need);
+      expect(notified, greaterThan(0));
+    });
+
+    test('addCategory with a bad name throws ArgumentError and saves nothing', () async {
+      final repo = MemoryRepository();
+      final app = await loaded(repo);
+      await expectLater(app.addCategory('   ', Need.want), throwsArgumentError);
+      await expectLater(app.addCategory('x' * 31, Need.want), throwsArgumentError);
+      expect(await repo.categories(), isEmpty);
+    });
+
+    test('duplicate (any case, extra spaces) throws DuplicateCategoryError', () async {
+      final app = await loaded();
+      await app.addCategory('Outing', Need.want);
+      await expectLater(app.addCategory(' outing ', Need.need), throwsA(isA<DuplicateCategoryError>()));
+      expect(app.categories.length, 1);
+    });
+
+    test('updateCategory with a bad name throws ArgumentError', () async {
+      final app = await loaded();
+      final c = await app.addCategory('Outing', Need.want);
+      await expectLater(app.updateCategory(c.copyWith(name: ' ')), throwsArgumentError);
+      expect(app.categories.single.name, 'Outing');
+    });
+
+    test('rename carries limits of every month and past spend', () async {
+      final repo = MemoryRepository();
+      final app = await loaded(repo);
+      final c = await app.addCategory('Outing', Need.want);
+      await app.setBudget('Outing', rs(3000));
+      await repo.setBudget(202610, 'Outing', rs(1000));
+      await app.saveEntries([exp(500, n(3), 'Outing')], []);
+
+      await app.updateCategory(c.copyWith(name: ' Going  out '));
+      expect(app.categories.single.name, 'Going out');
+      expect(app.budgets, {'Going out': rs(3000)});
+      expect(app.summary.spentByCategory, {'Going out': rs(500)});
+      expect(await repo.budgets(202610), {'Going out': rs(1000)});
+      final line = app.budgetLines.single;
+      expect((line.category.name, line.spent, line.limit), ('Going out', rs(500), rs(3000)));
+    });
+
+    test('re-tag changes needs/wants of the month', () async {
+      final app = await loaded();
+      final c = await app.addCategory('Gym', Need.want);
+      await app.saveEntries([inc(1000, n(1)), exp(100, n(2), 'Gym')], []);
+      expect(app.summary.wantsRatio, closeTo(0.1, 1e-9));
+      await app.updateCategory(c.copyWith(kind: Need.need));
+      expect(app.summary.needsRatio, closeTo(0.1, 1e-9));
+      expect(app.summary.wantsRatio, 0);
+    });
+
+    test('budgetLines: active always; archived only with spend or limit; unknown names too', () async {
+      final repo = MemoryRepository();
+      final app = await loaded(repo);
+      await app.addCategory('Food', Need.need);
+      final gym = await app.addCategory('Gym', Need.want);
+      final old = await app.addCategory('Old club', Need.want);
+      await app.updateCategory(gym.copyWith(archived: true));
+      await app.updateCategory(old.copyWith(archived: true));
+
+      expect(app.budgetLines.map((l) => l.category.name), ['Food']);
+      expect(app.activeCategoryNames, ['Food']);
+
+      // archived Gym with spend this month shows again
+      await app.saveEntries([exp(200, n(5), 'Gym')], []);
+      expect(app.budgetLines.map((l) => l.category.name), ['Food', 'Gym']);
+      expect(app.budgetLines.last.spent, rs(200));
+      expect(app.budgetLines.last.category.archived, isTrue);
+
+      // archived Old club with only a limit shows too
+      await app.setBudget('Old club', rs(50));
+      expect(app.budgetLines.map((l) => l.category.name), ['Food', 'Gym', 'Old club']);
+
+      // a name with no category record (old data) still shows, as a want
+      await app.saveEntries([exp(30, n(6), 'Mystery')], []);
+      final mystery = app.budgetLines.firstWhere((l) => l.category.name == 'Mystery');
+      expect((mystery.spent, mystery.limit, mystery.category.kind, mystery.category.id), (rs(30), 0, Need.want, null));
+
+      // totals add up: every rupee spent appears in exactly one line
+      expect(app.budgetLines.fold<int>(0, (a, l) => a + l.spent), app.summary.spent);
+      expect(app.budgetLines.fold<int>(0, (a, l) => a + l.limit), app.summary.budgetTotal);
+
+      // a past month without Gym spend hides it again
+      await app.changeMonth(-1);
+      expect(app.budgetLines.map((l) => l.category.name), ['Food']);
     });
   });
 
@@ -233,6 +401,43 @@ void main() {
       expect(app.summary.invested, rs(500));
       expect(q.saved.length, 3);
       expect(q.saved.every((x) => x.day == dayKey(DateTime(2026, 11, 24))), isTrue);
+    });
+
+    test('categoriesFor(expense) is the active categories; others use fixed lists', () async {
+      await app.addCategory('Outing', Need.want);
+      final gym = await app.addCategory('Gym', Need.want);
+      await app.addCategory('Food', Need.need);
+      await app.updateCategory(gym.copyWith(archived: true));
+      expect(q.categoriesFor(EntrySection.expense), app.activeCategoryNames);
+      expect(q.categoriesFor(EntrySection.expense), ['Food', 'Outing']);
+      expect(q.categoriesFor(EntrySection.income), Categories.income);
+      expect(q.categoriesFor(EntrySection.investment), Categories.investment);
+      expect(q.categoriesFor(EntrySection.receivable), isEmpty);
+    });
+
+    test('with no categories yet, expense has no choices', () {
+      expect(q.categoriesFor(EntrySection.expense), isEmpty);
+    });
+
+    test('createCategoryForRow creates the category and selects it on that row only', () async {
+      q.addRow(EntrySection.expense);
+      q.setAmount(EntrySection.expense, 1, '120');
+      expect(q.rows[EntrySection.expense]![1].error, 'Pick a category');
+      await q.createCategoryForRow(1, '  Pet  care ', Need.need);
+      expect(q.rows[EntrySection.expense]![1].category, 'Pet care');
+      expect(q.rows[EntrySection.expense]![0].category, isNull);
+      expect(q.rows[EntrySection.expense]![1].error, isNull);
+      expect(q.categoriesFor(EntrySection.expense), ['Pet care']);
+      expect(app.categoryNamed('Pet care')!.kind, Need.need);
+      expect(await q.save(), 1);
+      expect(app.summary.spentByCategory, {'Pet care': rs(120)});
+      expect(app.summary.needsRatio, 0, reason: 'no income');
+    });
+
+    test('createCategoryForRow with a duplicate throws and leaves the row alone', () async {
+      await app.addCategory('Outing', Need.want);
+      await expectLater(q.createCategoryForRow(0, 'OUTING', Need.want), throwsA(isA<DuplicateCategoryError>()));
+      expect(q.rows[EntrySection.expense]![0].category, isNull);
     });
 
     test('removeRow keeps at least one row', () {

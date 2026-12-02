@@ -27,6 +27,11 @@ enum BudgetStatus { noLimit, ok, nearLimit, over }
 /// Share of a limit at which a budget counts as "limit reached".
 const budgetWarnRatio = 0.95;
 
+/// 50/30/20 rule: needs at most 50% of income, wants at most 30%, keep at least 20%.
+const splitNeedsLimit = 0.5;
+const splitWantsLimit = 0.3;
+const splitKeptGoal = 0.2;
+
 /// The single rule: over when spent > limit, near at ≥95%, else ok.
 BudgetStatus budgetStatusOf(int spent, int limit) {
   if (limit <= 0) return BudgetStatus.noLimit;
@@ -101,6 +106,29 @@ extension ViewModels on AppController {
 
   /// True when the viewed month has no limits yet but an earlier month does.
   bool get canCopyBudgets => summary.budgets.isEmpty && previousBudgetMonth != null;
+
+  /// "October" (or "December 2025" when in another year) for "Copy from …"; null if none.
+  String? get previousBudgetMonthName {
+    final p = previousBudgetMonth;
+    if (p == null) return null;
+    return p.year == month.year ? monthTitle.format(p).split(' ').first : monthTitle.format(p);
+  }
+
+  /// True when the user has not created any (non-archived) category yet.
+  bool get hasNoCategories => activeCategories.isEmpty;
+
+  /// Archived categories, for the "Archived categories" section.
+  List<BudgetCategory> get archivedCategories => categories.where((c) => c.archived).toList();
+
+  /// One-tap suggestions whose name is not already taken (archived included).
+  List<(String, Need)> get categorySuggestions =>
+      [for (final s in Categories.suggestions) if (categoryNamed(s.$1) == null) s];
+
+  // ---- 50/30/20 check (each category's own Need/Want tag) ----
+
+  bool get needsOverLimit => summary.needsRatio > splitNeedsLimit;
+  bool get wantsOverLimit => summary.wantsRatio > splitWantsLimit;
+  bool get keptBelowGoal => (summary.keptRatio ?? 0) < splitKeptGoal;
 
   /// Only categories with a limit, most spent first (Home).
   List<BudgetLine> get budgetedLines => budgetLines.where((l) => l.hasLimit).toList()

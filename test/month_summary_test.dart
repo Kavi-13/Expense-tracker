@@ -1,4 +1,5 @@
 import 'package:budget_tracker/core/format.dart';
+import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:budget_tracker/models/month_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ MonthSummary summary(
   DateTime? month,
   DateTime? now,
   Map<String, int> budgets = const {},
+  Map<String, Need> kinds = SampleMonth.categoryKinds,
   Set<int> noSpend = const {},
 }) =>
     MonthSummary(
@@ -17,6 +19,7 @@ MonthSummary summary(
       today: now ?? today,
       entries: entries,
       budgets: budgets,
+      categoryKinds: kinds,
       noSpendDays: noSpend,
     );
 
@@ -143,6 +146,27 @@ void main() {
       expect(s.keptRatio, closeTo(0.4, 1e-9));
       expect(s.needsRatio, closeTo(0.4, 1e-9));
       expect(s.wantsRatio, closeTo(0.2, 1e-9));
+    });
+
+    test('needs/wants follow categoryKinds, not the name', () {
+      final entries = [inc(10000, n(1)), exp(3000, n(2), 'Outing'), exp(1000, n(2), 'Food & groceries')];
+      final s = summary(entries, kinds: const {'Outing': Need.need, 'Food & groceries': Need.want});
+      expect(s.needsRatio, closeTo(0.3, 1e-9));
+      expect(s.wantsRatio, closeTo(0.1, 1e-9));
+    });
+
+    test('unknown category counts as want', () {
+      final s = summary([
+        inc(10000, n(1)),
+        exp(2000, n(2), 'Food & groceries'), // need
+        exp(500, n(2), 'Pet care'), // not in categoryKinds
+        e(EntryKind.expense, 500, n(3)), // no category at all → "Other"
+      ]);
+      expect(s.needsRatio, closeTo(0.2, 1e-9));
+      expect(s.wantsRatio, closeTo(0.1, 1e-9));
+      final none = summary([inc(1000, n(1)), exp(100, n(2), 'Food & groceries')], kinds: const {});
+      expect(none.needsRatio, 0);
+      expect(none.wantsRatio, closeTo(0.1, 1e-9));
     });
   });
 
