@@ -9,7 +9,9 @@ import 'data/sqflite_repository.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final repo = await SqfliteRepository.open();
-  final app = AppController(repo)..load();
+  final app = AppController(repo);
+  await app.loadPrefs(); // appearance, before the first frame
+  app.load();
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: app),

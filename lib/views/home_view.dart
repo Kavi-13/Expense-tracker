@@ -7,6 +7,7 @@ import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import 'bulk_entry_view.dart';
+import 'settings_view.dart';
 import 'people_view.dart';
 import 'quick_entry_view.dart';
 import 'widgets/common.dart';
@@ -29,6 +30,11 @@ class HomeView extends StatelessWidget {
           tooltip: 'Bulk entry',
           icon: const Icon(Icons.event_repeat),
           onPressed: () => openBulkEntry(context),
+        ),
+        IconButton(
+          tooltip: 'Settings',
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: () => openSettings(context),
         ),
       ]),
       floatingActionButton: FloatingActionButton.extended(

@@ -38,7 +38,12 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final b = _brightness;
+    final pref = context.select<AppController, ThemePref>((a) => a.themePref);
+    final b = switch (pref) {
+      ThemePref.light => Brightness.light,
+      ThemePref.dark => Brightness.dark,
+      ThemePref.system => _brightness,
+    };
     return MaterialApp(
       title: 'Budget Tracker',
       debugShowCheckedModeBanner: false,

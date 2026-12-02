@@ -58,7 +58,7 @@ Future<AppController> _app() async {
   await seedSample(repo);
   await _seedHistory(repo);
   await repo.setInt(SettingKeys.investGoal, rs(7500));
-  final app = AppController(repo, clock: () => DateTime(2026, 11, 24));
+  final app = AppController(repo, clock: () => DateTime(2026, 11, 24))..themePref = ThemePref.system; // follow the test's platform brightness
   await app.load();
   return app;
 }
@@ -69,6 +69,25 @@ Widget _shell(AppController app, NavController nav) => MultiProvider(
     );
 
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets('${dark ? 'dark' : 'light'} settings', (tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, 1800)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      await tester.runAsync(() async => app = await _app());
+      await tester.pumpWidget(_shell(app, NavController()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${dark ? 'dark' : 'light'}_9_settings.png'));
+    });
+  }
   setUpAll(_loadFonts);
 
   for (final dark in [false, true]) {
@@ -186,7 +205,7 @@ void main() {
 
     testWidgets('$mode link field empty', (tester) async {
       await openCategoryLink(tester, () async {
-        final app = AppController(MemoryRepository(), clock: () => DateTime(2026, 11, 24));
+        final app = AppController(MemoryRepository(), clock: () => DateTime(2026, 11, 24))..themePref = ThemePref.system; // follow the test's platform brightness
         await app.load();
         return app;
       });

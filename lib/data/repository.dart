@@ -59,6 +59,9 @@ class SettingKeys {
   SettingKeys._();
   static const investGoal = 'invest_goal_paise';
 
+  /// Appearance: ThemePref.index (0 system, 1 light, 2 dark). Default light (brand look).
+  static const themePref = 'theme_pref';
+
   /// Day of the month the salary arrives (1–31, default 1). Used by pay-yourself-first (A9).
   static const payday = 'payday';
   static const paydayDefault = 1;

@@ -12,6 +12,13 @@ import '../models/mindset/mindset_insights.dart';
 import '../models/mindset/score.dart';
 import '../models/month_summary.dart';
 
+/// App appearance: follow the phone, or force light / dark.
+enum ThemePref { system, light, dark }
+
+extension ThemePrefX on ThemePref {
+  String get label => const ['System', 'Light', 'Dark'][index];
+}
+
 /// Owns the month being viewed and everything derived from storage.
 /// Views read the getters and call the methods; they never touch the repository.
 class AppController extends ChangeNotifier {
@@ -50,6 +57,9 @@ class AppController extends ChangeNotifier {
 
   /// Day of the month the salary arrives (1–31). Drives pay-yourself-first (A9).
   int payday = SettingKeys.paydayDefault;
+
+  /// Appearance chosen in Settings. Light by default, whatever the phone uses.
+  ThemePref themePref = ThemePref.light;
 
   /// Last shown level of each hysteresis-banded mindset metric (current month only).
   Map<MindsetMetric, InsightLevel> _shownLevels = {};
@@ -328,6 +338,20 @@ class AppController extends ChangeNotifier {
   }
 
   /// Day of the month the salary arrives (clamped to 1–31).
+  /// Reads saved preferences needed before the first frame (appearance), so the app
+  /// never flashes the wrong theme. Call before runApp.
+  Future<void> loadPrefs() async {
+    final i = await repo.getInt(SettingKeys.themePref, fallback: ThemePref.light.index);
+    themePref = ThemePref.values[i.clamp(0, ThemePref.values.length - 1)];
+  }
+
+  Future<void> setThemePref(ThemePref p) async {
+    if (p == themePref) return;
+    themePref = p;
+    notifyListeners(); // apply immediately
+    await repo.setInt(SettingKeys.themePref, p.index);
+  }
+
   Future<void> setPayday(int day) async {
     await repo.setInt(SettingKeys.payday, day.clamp(1, 31));
     await load();
