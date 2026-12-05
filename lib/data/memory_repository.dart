@@ -1,3 +1,4 @@
+import '../models/backup.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
 import 'repository.dart';
@@ -156,4 +157,71 @@ class MemoryRepository implements BudgetRepository {
 
   @override
   Future<void> setInt(String key, int value) async => _settings[key] = value;
+
+  // ---- backup ----
+
+  /// Same schema version the SQLite store writes, so backups move between them.
+  static const schemaVersion = dataSchemaVersion;
+
+  @override
+  Future<BackupSnapshot> exportAll() async => BackupSnapshot(
+        schema: schemaVersion,
+        exportedAt: DateTime.now(),
+        people: [..._people]..sort((a, b) => a.id!.compareTo(b.id!)),
+        categories: [..._categories]..sort((a, b) => a.id!.compareTo(b.id!)),
+        entries: [..._entries]..sort((a, b) => a.id!.compareTo(b.id!)),
+        budgets: {
+          for (final m in _budgets.entries)
+            if (m.value.isNotEmpty) m.key: Map.of(m.value),
+        },
+        noSpend: {..._noSpend},
+        settings: Map.of(_settings),
+      );
+
+  @override
+  Future<void> importAll(BackupSnapshot s) async {
+    // Check everything SQLite's constraints would, before touching anything.
+    final personIds = {for (final p in s.people) p.id};
+    if (s.people.any((p) => p.id == null) || personIds.length != s.people.length) {
+      throw ArgumentError('people need unique ids');
+    }
+    if (s.categories.any((c) => c.id == null) || {for (final c in s.categories) c.id}.length != s.categories.length) {
+      throw ArgumentError('categories need unique ids');
+    }
+    final names = <String>{};
+    for (final c in s.categories) {
+      if (!names.add('${c.type.name}/${c.name.toLowerCase()}')) throw DuplicateCategoryError(c.name, c.type);
+    }
+    if (s.entries.any((e) => e.id == null) || {for (final e in s.entries) e.id}.length != s.entries.length) {
+      throw ArgumentError('entries need unique ids');
+    }
+    for (final e in s.entries) {
+      if (e.amountPaise <= 0) throw ArgumentError('amount must be > 0');
+      if (e.personId != null && !personIds.contains(e.personId)) throw ArgumentError('unknown person ${e.personId}');
+    }
+    if (s.budgets.values.any((m) => m.values.any((v) => v <= 0))) throw ArgumentError('limit must be > 0');
+
+    _people
+      ..clear()
+      ..addAll(s.people);
+    _categories
+      ..clear()
+      ..addAll(s.categories);
+    _entries
+      ..clear()
+      ..addAll(s.entries);
+    _budgets
+      ..clear()
+      ..addAll({for (final m in s.budgets.entries) m.key: Map.of(m.value)});
+    _noSpend
+      ..clear()
+      ..addAll(s.noSpend);
+    _settings
+      ..clear()
+      ..addAll(s.settings);
+    int next(Iterable<int?> ids) => ids.fold(0, (a, b) => b! > a ? b : a) + 1;
+    _nextPerson = next(s.people.map((p) => p.id));
+    _nextCategory = next(s.categories.map((c) => c.id));
+    _nextEntry = next(s.entries.map((e) => e.id));
+  }
 }

@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../core/format.dart';
+import '../models/backup.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
 import 'repository.dart';
@@ -10,7 +11,7 @@ class SqfliteRepository implements BudgetRepository {
   final Database _db;
   SqfliteRepository._(this._db);
 
-  static const schemaVersion = 5;
+  static const schemaVersion = dataSchemaVersion;
 
   /// [now] decides which month old (v1, month-less) budgets are moved into.
   static Future<SqfliteRepository> open({String name = 'budget.db', DateTime? now}) async {
@@ -302,4 +303,54 @@ class SqfliteRepository implements BudgetRepository {
   @override
   Future<void> setInt(String key, int value) =>
       _db.insert('settings', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  // ---- backup ----
+
+  @override
+  Future<BackupSnapshot> exportAll() => _db.transaction((txn) async {
+        final budgets = <int, Map<String, int>>{};
+        for (final r in await txn.query('budgets', orderBy: 'month, category')) {
+          budgets.putIfAbsent(r['month'] as int, () => {})[r['category'] as String] = r['limit_amount'] as int;
+        }
+        return BackupSnapshot(
+          schema: schemaVersion,
+          exportedAt: DateTime.now(),
+          people: (await txn.query('people', orderBy: 'id')).map(Person.fromMap).toList(),
+          categories: (await txn.query('categories', orderBy: 'id')).map(BudgetCategory.fromMap).toList(),
+          entries: (await txn.query('entries', orderBy: 'id')).map(Entry.fromMap).toList(),
+          budgets: budgets,
+          noSpend: {for (final r in await txn.query('no_spend')) r['day'] as int},
+          settings: {for (final r in await txn.query('settings')) r['key'] as String: r['value'] as int},
+        );
+      });
+
+  @override
+  Future<void> importAll(BackupSnapshot s) => _db.transaction((txn) async {
+        // Children first (entries → people), then everything else.
+        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings']) {
+          await txn.delete(t);
+        }
+        final batch = txn.batch();
+        for (final p in s.people) {
+          batch.insert('people', p.toMap());
+        }
+        for (final c in s.categories) {
+          batch.insert('categories', c.toMap());
+        }
+        for (final e in s.entries) {
+          batch.insert('entries', e.toMap());
+        }
+        for (final m in s.budgets.entries) {
+          for (final b in m.value.entries) {
+            batch.insert('budgets', {'month': m.key, 'category': b.key, 'limit_amount': b.value});
+          }
+        }
+        for (final d in s.noSpend) {
+          batch.insert('no_spend', {'day': d});
+        }
+        for (final kv in s.settings.entries) {
+          batch.insert('settings', {'key': kv.key, 'value': kv.value});
+        }
+        await batch.commit(noResult: true);
+      });
 }
