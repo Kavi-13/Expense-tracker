@@ -113,7 +113,9 @@ class ReminderPlanner {
 
     // Morning "you missed yesterday" nudges (only for reminder weekdays).
     if (settings.missedNudge) {
-      for (var i = 1; i <= horizonDays; i++) {
+      // i = 0: this morning's nudge for yesterday, if 09:00 has not passed yet (a replan
+      // before 09:00 cancels everything first, so it must be scheduled again).
+      for (var i = 0; i <= horizonDays; i++) {
         final day = DateTime(today.year, today.month, today.day + i);
         final yesterday = DateTime(day.year, day.month, day.day - 1);
         if (!settings.weekdays.contains(yesterday.weekday)) continue;

@@ -66,3 +66,13 @@ DateTime addMonths(DateTime m, int n) => DateTime(m.year, m.month + n);
 /// Budgets are stored per month as yyyymm (e.g. 202611).
 int monthKey(DateTime d) => d.year * 100 + d.month;
 DateTime fromMonthKey(int k) => DateTime(k ~/ 100, k % 100);
+
+final _clock = DateFormat('h:mm a');
+
+/// Minute of day → "9:00 pm" (reminder times).
+String clockTime(int minuteOfDay) =>
+    _clock.format(DateTime(2000, 1, 1, minuteOfDay ~/ 60, minuteOfDay % 60)).toLowerCase();
+
+/// One-letter weekday labels, Monday first (index = DateTime.weekday - 1).
+const weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

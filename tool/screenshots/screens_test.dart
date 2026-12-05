@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:budget_tracker/app.dart';
 import 'package:budget_tracker/controllers/app_controller.dart';
 import 'package:budget_tracker/controllers/nav_controller.dart';
+import 'package:budget_tracker/controllers/reminder_controller.dart';
 import 'package:budget_tracker/core/format.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
+import 'package:budget_tracker/data/reminder_scheduler.dart';
 import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/entry.dart';
@@ -63,10 +65,28 @@ Future<AppController> _app() async {
   return app;
 }
 
-Widget _shell(AppController app, NavController nav) => MultiProvider(
-      providers: [ChangeNotifierProvider.value(value: app), ChangeNotifierProvider.value(value: nav)],
+/// Same provider tree as main.dart; reminders use the fake scheduler (no plugin in tests).
+Widget _shell(AppController app, NavController nav, [ReminderController? reminders]) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: app),
+        ChangeNotifierProvider.value(value: nav),
+        ChangeNotifierProvider.value(value: reminders ?? ReminderController(app, FakeReminderScheduler())),
+      ],
       child: const BudgetApp(),
     );
+
+/// Reminder controller at the sample's "now" (24 Nov 2026, 10 am), optionally switched on.
+Future<ReminderController> _reminders(AppController app, {bool on = false}) async {
+  final r = ReminderController(app, FakeReminderScheduler(), clock: () => DateTime(2026, 11, 24, 10));
+  await r.init();
+  if (on) {
+    await r.markBatteryTipShown(); // skip the one-time dialog
+    await r.setEnabled(true);
+    await r.setWeekdays({1, 2, 3, 4, 5});
+    await r.setMissedNudge(true);
+  }
+  return r;
+}
 
 void main() {
   for (final dark in [false, true]) {
@@ -86,6 +106,28 @@ void main() {
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${dark ? 'dark' : 'light'}_9_settings.png'));
+    });
+
+    testWidgets('${dark ? 'dark' : 'light'} settings with reminder on', (tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, 2200)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      late ReminderController reminders;
+      await tester.runAsync(() async {
+        app = await _app();
+        reminders = await _reminders(app, on: true);
+      });
+      await tester.pumpWidget(_shell(app, NavController(), reminders));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${dark ? 'dark' : 'light'}_9b_settings_reminder.png'));
     });
   }
   setUpAll(_loadFonts);
