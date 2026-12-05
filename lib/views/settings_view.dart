@@ -2,12 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
+import '../controllers/backup_controller.dart';
+import '../controllers/lock_controller.dart';
 import '../controllers/reminder_controller.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../models/backup.dart';
+import 'lock_screen.dart' show outsideApp;
 import 'widgets/amount_field.dart';
 import 'widgets/common.dart';
 import 'widgets/mindset_metric_card.dart' show showPaydayPicker;
+import 'widgets/pin_pad.dart';
 
 Future<void> openSettings(BuildContext context) =>
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsView()));
@@ -20,6 +25,8 @@ class SettingsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final reminders = context.watch<ReminderController?>();
+    final backup = context.watch<BackupController?>();
+    final lock = context.watch<LockController?>();
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ScreenList(children: [
@@ -80,6 +87,8 @@ class SettingsView extends StatelessWidget {
           ]),
         ),
         if (reminders != null) _ReminderCard(reminders),
+        if (backup != null) _BackupCard(backup),
+        if (lock != null) _LockCard(lock),
         AppCard(
           child: Row(children: [
             Image.asset('assets/brand/ta_mark.png', width: 44, height: 44, semanticLabel: 'Techinsight AI logo'),
@@ -192,5 +201,277 @@ class _ReminderCard extends StatelessWidget {
         ],
       ]),
     );
+  }
+}
+
+/// Settings → Backup: download / share a backup file, restore from one.
+class _BackupCard extends StatelessWidget {
+  final BackupController backup;
+  const _BackupCard(this.backup);
+
+  Future<void> _export(BuildContext context, BackupTarget target) => downloadBackup(context, backup, target);
+
+  Future<void> _restore(BuildContext context) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: Icon(Icons.warning_amber_rounded, color: AppColors.warn),
+        title: const Text('Restore from a backup?'),
+        content: const Text('Restoring REPLACES ALL data on this phone (entries, people, categories, budgets) '
+            'with the backup file. This cannot be undone.\n\n'
+            'Download a backup of your current data first, in case you need it again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'backup'), child: const Text('Download backup first')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'pick'), child: const Text('Choose file')),
+        ],
+      ),
+    );
+    if (!context.mounted || choice == null) return;
+    if (choice == 'backup') return _export(context, BackupTarget.save);
+
+    final RestorePreview? preview;
+    try {
+      preview = await outsideApp(context, backup.pickRestore);
+    } on BackupError catch (e) {
+      if (context.mounted) await _message(context, 'Can\'t restore this file', e.message);
+      return;
+    } catch (e) {
+      if (context.mounted) await _message(context, 'Can\'t restore this file', 'The file could not be read ($e).');
+      return;
+    }
+    if (preview == null || !context.mounted) return;
+
+    final range = preview.dateRange;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace all data?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('This backup has:', style: AppText.body),
+          const SizedBox(height: AppSpace.sm),
+          for (final (label, n) in [
+            ('Entries', preview!.entries),
+            ('People', preview.people),
+            ('Categories, sources & types', preview.categories),
+            ('Monthly budgets', preview.budgets),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(children: [
+                Expanded(child: Text(label, style: AppText.body)),
+                Text('$n', style: AppText.num),
+              ]),
+            ),
+          const SizedBox(height: AppSpace.sm),
+          if (range != null) Text(range, style: AppText.small),
+          Text('Backup made ${preview.exportedLabel}', style: AppText.small),
+          const SizedBox(height: AppSpace.md),
+          Text('Everything on this phone now will be replaced.',
+              style: AppText.small.copyWith(color: AppColors.expense, fontWeight: FontWeight.w600)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.expense, foregroundColor: AppColors.onPrimary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Replace all data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await backup.restore(preview);
+      if (context.mounted) toast(context, 'Restored ${preview.entries} entries.');
+    } catch (e) {
+      if (context.mounted) await _message(context, 'Restore failed', 'Nothing was changed. ($e)');
+    }
+  }
+
+  static Future<void> _message(BuildContext context, String title, String body) => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = backup.busy;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        CardTitle('Backup', trailing: Text('Last backup: ${backup.lastBackupLabel}', style: AppText.small)),
+        const SizedBox(height: AppSpace.xs),
+        Text('One file with all your entries, people, categories, budgets and settings. '
+            'Save it to Drive or Files to move to a new phone or recover after a reset.',
+            style: AppText.small),
+        const SizedBox(height: AppSpace.md),
+        FilledButton.icon(
+          onPressed: busy ? null : () => _export(context, BackupTarget.save),
+          icon: const Icon(Icons.download),
+          label: const Text('Download backup'),
+        ),
+        const SizedBox(height: AppSpace.sm),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: busy ? null : () => _export(context, BackupTarget.share),
+              icon: const Icon(Icons.share_outlined, size: 18),
+              label: const Text('Share'),
+            ),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: busy ? null : () => _restore(context),
+              icon: const Icon(Icons.restore, size: 18),
+              label: const Text('Restore', maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ]),
+        const SizedBox(height: AppSpace.md),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.lock_open_outlined, size: 16, color: AppColors.muted),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Text('The file is not encrypted. Anyone who opens it can read your money data, '
+                'so store it somewhere private.', style: AppText.label),
+          ),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Settings → App lock: PIN on/off, fingerprint, when to lock, change PIN.
+class _LockCard extends StatelessWidget {
+  final LockController lock;
+  const _LockCard(this.lock);
+
+  /// Asks for a new PIN twice. Returns it, or null if the user backed out.
+  static Future<String?> _newPin(BuildContext context) async {
+    final first = await askPin(context, title: 'Set a PIN', message: 'Choose a 4–6 digit PIN to open Budget Tracker.');
+    if (first == null || !context.mounted) return null;
+    return askPin(context,
+        title: 'Confirm PIN',
+        message: 'Enter the same PIN again.',
+        length: first.length,
+        check: (p) async => p == first ? null : "PINs don't match. Try again.");
+  }
+
+  /// Checks the current PIN (wrong tries count towards the cooldown).
+  Future<String?> _checkCurrent(String pin) async => switch (await lock.verifyPin(pin)) {
+        PinCheck.ok => null,
+        PinCheck.coolingDown => 'Too many wrong tries. Wait ${lock.cooldownLeft.inSeconds + 1} s.',
+        PinCheck.wrong => lock.coolingDown ? 'Too many wrong tries. Wait 30 s.' : 'Wrong PIN',
+      };
+
+  Future<void> _toggle(BuildContext context, bool on) async {
+    if (on) {
+      final pin = await _newPin(context);
+      if (pin == null) return;
+      final err = await lock.setPin(pin, confirm: pin);
+      if (context.mounted) toast(context, err ?? 'App lock is on.');
+    } else {
+      await askPin(context,
+          title: 'Turn off app lock',
+          message: 'Enter your PIN.',
+          length: lock.pinLength,
+          check: (p) async => await lock.disable(p)
+              ? null
+              : (lock.coolingDown ? 'Too many wrong tries. Wait 30 s.' : 'Wrong PIN'));
+    }
+  }
+
+  Future<void> _changePin(BuildContext context) async {
+    final current =
+        await askPin(context, title: 'Change PIN', message: 'Enter your current PIN.', length: lock.pinLength, check: _checkCurrent);
+    if (current == null || !context.mounted) return;
+    final pin = await _newPin(context);
+    if (pin == null) return;
+    final err = await lock.setPin(pin, confirm: pin, currentPin: current);
+    if (context.mounted) toast(context, err ?? 'PIN changed.');
+  }
+
+  Future<void> _biometrics(BuildContext context, bool on) async {
+    final ok = await lock.setBiometricsEnabled(on);
+    if (!ok && on && context.mounted) toast(context, 'Fingerprint was not confirmed.');
+  }
+
+  Future<void> _pickLockAfter(BuildContext context) async {
+    final v = await showDialog<LockAfter>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Lock after leaving the app'),
+        children: [
+          for (final a in LockAfter.values)
+            ListTile(
+              title: Text(a.label),
+              trailing: a == lock.lockAfter ? Icon(Icons.check, color: AppColors.primary) : null,
+              onTap: () => Navigator.pop(ctx, a),
+            ),
+        ],
+      ),
+    );
+    if (v != null) await lock.setLockAfter(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.lock_outline),
+          title: const Text('App lock'),
+          subtitle: const Text('Ask for a PIN when you open the app'),
+          value: lock.enabled,
+          onChanged: (on) => _toggle(context, on),
+        ),
+        if (lock.enabled) ...[
+          if (lock.biometricsAvailable) ...[
+            Divider(height: 1, color: AppColors.hairline),
+            SwitchListTile(
+              secondary: const Icon(Icons.fingerprint),
+              title: const Text('Unlock with fingerprint'),
+              value: lock.biometricsEnabled,
+              onChanged: (on) => _biometrics(context, on),
+            ),
+          ],
+          Divider(height: 1, color: AppColors.hairline),
+          ListTile(
+            leading: const Icon(Icons.timer_outlined),
+            title: const Text('Lock after'),
+            trailing: Text(lock.lockAfter.short, style: AppText.num),
+            onTap: () => _pickLockAfter(context),
+          ),
+          Divider(height: 1, color: AppColors.hairline),
+          ListTile(
+            leading: const Icon(Icons.password),
+            title: const Text('Change PIN'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _changePin(context),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+            child: Text('Forgot your PIN? The only way back in is clearing the app\'s data in Android settings, '
+                'which deletes everything. Download a backup first.', style: AppText.small),
+          ),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Saves (or shares) a backup file and says how it went. Used by Settings and the Home nudge.
+Future<void> downloadBackup(BuildContext context, BackupController backup, [BackupTarget target = BackupTarget.save]) async {
+  try {
+    final ok = await outsideApp(context, () => backup.exportBackup(target: target));
+    if (context.mounted && ok) toast(context, 'Backup saved. Keep the file somewhere private.');
+  } catch (e) {
+    if (context.mounted) toast(context, 'Could not save the backup: $e');
   }
 }

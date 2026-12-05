@@ -146,3 +146,10 @@ class _LockScreenState extends State<LockScreen> {
     );
   }
 }
+
+/// Runs [action] (file picker, share sheet, save dialog) without the app lock
+/// treating the trip to another app as leaving Budget Tracker.
+Future<T> outsideApp<T>(BuildContext context, Future<T> Function() action) {
+  final lock = context.read<LockController?>();
+  return lock == null ? action() : lock.whileExternal(action);
+}

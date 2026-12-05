@@ -87,6 +87,7 @@ class LockController extends ChangeNotifier {
   /// unlocked: when a PIN is set, the app starts [locked].
   Future<void> init() async {
     _hasPin = await store.read(_kHash) != null;
+    locked = _hasPin; // set first: if a later read fails, the app still starts locked
     pinLength = int.tryParse(await store.read(_kLen) ?? '') ?? 0;
     biometricsEnabled = await store.read(_kBio) == '1';
     lockAfter = LockAfter.values[(int.tryParse(await store.read(_kAfter) ?? '') ?? 0).clamp(0, LockAfter.values.length - 1)];

@@ -1,8 +1,10 @@
 import 'package:budget_tracker/data/repository.dart';
+import 'package:budget_tracker/models/backup.dart';
 import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'backup_fixtures.dart';
 import 'fixtures.dart';
 
 const octK = 202610, novK = 202611, decK = 202612;
@@ -455,6 +457,90 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
       await repo.setInt(SettingKeys.investGoal, 750000);
       await repo.setInt(SettingKeys.investGoal, 800000);
       expect(await repo.getInt(SettingKeys.investGoal), 800000);
+    });
+  });
+
+  group('backup', () {
+    Map<String, Object?> plain(BackupSnapshot s) => {
+          'schema': s.schema,
+          'people': [for (final p in s.people) p.toMap()],
+          'categories': [for (final c in s.categories) c.toMap()],
+          'entries': [for (final e in s.entries) e.toMap()],
+          'budgets': s.budgets,
+          'no_spend': s.noSpend,
+          'settings': s.settings,
+        };
+
+    test('exportAll → importAll into a fresh repo gives identical data', () async {
+      await seedBackupData(repo);
+      final snap = await repo.exportAll();
+      expect(snap.schema, dataSchemaVersion);
+      expect(snap.entries.every((e) => e.id != null), isTrue);
+      final fresh = await open();
+      await fresh.importAll(snap);
+      expect(plain(await fresh.exportAll()), plain(snap));
+      // the normal read paths see the same thing, links intact
+      expect((await fresh.entriesBetween(0, 1 << 30)).length, snap.entries.length);
+      final zoe = (await fresh.people()).firstWhere((p) => p.name.startsWith('Zo'));
+      expect((await fresh.entriesOfKinds({EntryKind.borrowed})).single.personId, zoe.id);
+      expect(await fresh.budgets(novK), await repo.budgets(novK));
+      expect(await fresh.getInt(SettingKeys.payday), 7);
+      expect((await fresh.categories()).firstWhere((c) => c.name == 'Home loan EMI').isObligation, isTrue);
+      // and it keeps working: new rows get fresh ids
+      await fresh.saveEntries([exp(1, n(1))], newPeople: const [Person(name: 'New')]);
+      final ids = (await fresh.entriesBetween(0, 1 << 30)).map((e) => e.id).toSet();
+      expect(ids.length, snap.entries.length + 1);
+      final c = await fresh.addCategory('Brand new', Need.want);
+      expect(snap.categories.map((x) => x.id), isNot(contains(c.id)));
+    });
+
+    test('importAll replaces everything that was there', () async {
+      await seedBackupData(repo);
+      final snap = await repo.exportAll();
+      final other = await open();
+      await other.saveEntries([exp(99, DateTime(2025, 1, 1), 'Junk')], newPeople: const [Person(name: 'Old person')]);
+      await other.addCategory('Junk', Need.want);
+      await other.setBudget(202501, 'Junk', 100);
+      await other.setNoSpend(5, true);
+      await other.setInt('junk_setting', 1);
+      await other.importAll(snap);
+      expect(plain(await other.exportAll()), plain(snap));
+      expect(await other.getInt('junk_setting', fallback: -1), -1);
+    });
+
+    test('importAll of an empty snapshot clears all data', () async {
+      await seedBackupData(repo);
+      await repo.importAll(BackupSnapshot(schema: dataSchemaVersion, exportedAt: DateTime(2026)));
+      expect(await repo.entriesBetween(0, 1 << 30), isEmpty);
+      expect(await repo.people(), isEmpty);
+      expect(await repo.categories(), isEmpty);
+    });
+
+    test('importAll with a bad row changes nothing', () async {
+      await seedBackupData(repo);
+      final before = plain(await repo.exportAll());
+      final good = await repo.exportAll();
+      for (final bad in [
+        // amount 0 (CHECK), placed last so earlier rows were already written
+        [...good.entries, const Entry(id: 999999, kind: EntryKind.expense, amountPaise: 0, day: 1)],
+        // points to a person that does not exist (foreign key)
+        [...good.entries, const Entry(id: 999999, kind: EntryKind.lent, amountPaise: 5, day: 1, personId: 424242)],
+        // two rows with one id
+        [...good.entries, good.entries.first],
+      ]) {
+        final snap = BackupSnapshot(
+          schema: good.schema,
+          exportedAt: good.exportedAt,
+          people: good.people,
+          categories: good.categories,
+          entries: bad,
+          budgets: good.budgets,
+          noSpend: good.noSpend,
+          settings: good.settings,
+        );
+        await expectLater(repo.importAll(snap), throwsA(anything));
+        expect(plain(await repo.exportAll()), before);
+      }
     });
   });
 }

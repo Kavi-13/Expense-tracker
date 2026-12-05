@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
+import '../controllers/backup_controller.dart';
 import '../controllers/nav_controller.dart';
 import '../controllers/view_models.dart';
 import '../core/format.dart';
@@ -47,6 +48,7 @@ class HomeView extends StatelessWidget {
         onRefresh: app.load,
         children: [
           const _Hero(),
+          const _BackupNudge(),
           PairRow(
             StatTile(label: 'Income', value: inr(s.income), valueColor: AppColors.income),
             StatTile(label: 'Spent', value: inr(s.spent), valueColor: AppColors.expense),
@@ -120,6 +122,40 @@ class HomeView extends StatelessWidget {
 
   static void _openPeople(BuildContext context) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PeopleView()));
+}
+
+/// Small reminder to download a backup: never backed up, or not for 2 weeks.
+/// "Later" hides it for a week. Renders nothing otherwise.
+class _BackupNudge extends StatelessWidget {
+  const _BackupNudge();
+
+  @override
+  Widget build(BuildContext context) {
+    final backup = context.watch<BackupController?>();
+    if (backup == null || !backup.showNudge) return const SizedBox.shrink();
+    final days = backup.daysSinceBackup;
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.xs, AppSpace.xs),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.cloud_download_outlined, size: 20, color: AppColors.primary),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Text(
+              days == null
+                  ? 'Your data lives only on this phone. Download a backup so a lost phone doesn\'t lose it.'
+                  : 'Last backup was $days days ago. Download a fresh one.',
+              style: AppText.body,
+            ),
+          ),
+        ]),
+        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          TextButton(onPressed: backup.dismissNudge, child: const Text('Later')),
+          TextButton(onPressed: () => downloadBackup(context, backup), child: const Text('Download backup')),
+        ]),
+      ]),
+    );
+  }
 }
 
 /// "Safe to spend ₹X per day" (or the month total when there is no per-day figure).

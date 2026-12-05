@@ -21,6 +21,9 @@ class RestorePreview {
   int get budgets => snapshot.budgetCount;
   DateTime get exportedAt => snapshot.exportedAt.toLocal();
 
+  /// "5 Dec 2026, 9:30 pm"
+  String get exportedLabel => DateFormat('d MMM yyyy, h:mm a').format(exportedAt).replaceAll('AM', 'am').replaceAll('PM', 'pm');
+
   /// "3 Jan 2026 – 24 Nov 2026", or null when the backup has no entries.
   String? get dateRange {
     final r = snapshot.dayRange;
