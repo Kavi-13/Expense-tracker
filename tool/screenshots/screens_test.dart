@@ -4,10 +4,15 @@ import 'dart:io';
 
 import 'package:budget_tracker/app.dart';
 import 'package:budget_tracker/controllers/app_controller.dart';
+import 'package:budget_tracker/controllers/backup_controller.dart';
+import 'package:budget_tracker/controllers/lock_controller.dart';
 import 'package:budget_tracker/controllers/nav_controller.dart';
 import 'package:budget_tracker/controllers/reminder_controller.dart';
 import 'package:budget_tracker/core/format.dart';
+import 'package:budget_tracker/data/backup_files.dart';
+import 'package:budget_tracker/data/biometric_auth.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
+import 'package:budget_tracker/data/secure_store.dart';
 import 'package:budget_tracker/data/reminder_scheduler.dart';
 import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/bulk_split.dart';
@@ -66,11 +71,15 @@ Future<AppController> _app() async {
 }
 
 /// Same provider tree as main.dart; reminders use the fake scheduler (no plugin in tests).
-Widget _shell(AppController app, NavController nav, [ReminderController? reminders]) => MultiProvider(
+Widget _shell(AppController app, NavController nav,
+        [ReminderController? reminders, LockController? lock, BackupController? backup]) =>
+    MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: app),
         ChangeNotifierProvider.value(value: nav),
         ChangeNotifierProvider.value(value: reminders ?? ReminderController(app, FakeReminderScheduler())),
+        if (lock != null) ChangeNotifierProvider.value(value: lock),
+        if (backup != null) ChangeNotifierProvider.value(value: backup),
       ],
       child: const BudgetApp(),
     );
@@ -86,6 +95,24 @@ Future<ReminderController> _reminders(AppController app, {bool on = false}) asyn
     await r.setMissedNudge(true);
   }
   return r;
+}
+
+/// App lock with a 4-digit PIN and fingerprint on (fakes: no plugins in tests).
+Future<LockController> _lock({bool locked = false}) async {
+  final l = LockController(MemorySecureStore(), FakeBiometricAuth(), iterations: 10, hashInBackground: false);
+  await l.init();
+  await l.setPin('2580', confirm: '2580');
+  await l.setBiometricsEnabled(true);
+  if (locked) l.lock();
+  return l;
+}
+
+/// Backup controller whose last backup was 3 days before the sample's "now".
+Future<BackupController> _backup(AppController app, {bool never = false}) async {
+  final b = BackupController(app, FakeBackupFiles(), clock: () => DateTime(2026, 11, 24, 10));
+  if (!never) await app.repo.setInt(SettingKeys.lastBackupAt, DateTime(2026, 11, 21, 20).millisecondsSinceEpoch);
+  await b.init();
+  return b;
 }
 
 void main() {
@@ -131,6 +158,110 @@ void main() {
     });
   }
   setUpAll(_loadFonts);
+
+  // Backup + app lock (added by the backup-lock work).
+  for (final dark in [false, true]) {
+    final mode = dark ? 'dark' : 'light';
+    void view(WidgetTester tester, double h) {
+      tester.view
+        ..physicalSize = Size(_w * 2, h * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+    }
+
+    testWidgets('$mode settings backup + app lock', (tester) async {
+      view(tester, 1900);
+      late AppController app;
+      late LockController lock;
+      late BackupController backup;
+      await tester.runAsync(() async {
+        app = await _app();
+        lock = await _lock();
+        backup = await _backup(app);
+      });
+      await tester.pumpWidget(_shell(app, NavController(), null, lock, backup));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_9c_settings_backup_lock.png'));
+    });
+
+    testWidgets('$mode restore warning', (tester) async {
+      view(tester, 900);
+      late AppController app;
+      late BackupController backup;
+      await tester.runAsync(() async {
+        app = await _app();
+        backup = await _backup(app);
+      });
+      await tester.pumpWidget(_shell(app, NavController(), null, null, backup));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Restore'), 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_9d_restore_warning.png'));
+    });
+
+    testWidgets('$mode home backup nudge', (tester) async {
+      view(tester, 900);
+      late AppController app;
+      late BackupController backup;
+      await tester.runAsync(() async {
+        app = await _app();
+        backup = await _backup(app, never: true);
+      });
+      await tester.pumpWidget(_shell(app, NavController(), null, null, backup));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_1b_home_backup_nudge.png'));
+    });
+
+    testWidgets('$mode lock screen', (tester) async {
+      view(tester, 915);
+      late AppController app;
+      late LockController lock;
+      await tester.runAsync(() async {
+        app = await _app();
+        lock = await _lock(locked: true);
+      });
+      await tester.pumpWidget(_shell(app, NavController(), null, lock));
+      await tester.pump();
+      // two digits typed, one wrong try shown
+      await tester.runAsync(() => lock.verifyPin('1111'));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('2'));
+      await tester.tap(find.bySemanticsLabel('5'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_10_lock_screen.png'));
+    });
+
+    testWidgets('$mode set PIN', (tester) async {
+      view(tester, 915);
+      late AppController app;
+      await tester.runAsync(() async => app = await _app());
+      final lock = LockController(MemorySecureStore(), FakeBiometricAuth(), iterations: 10, hashInBackground: false);
+      await tester.runAsync(lock.init);
+      await tester.pumpWidget(_shell(app, NavController(), null, lock));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('App lock'), 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('App lock'));
+      await tester.pumpAndSettle();
+      for (final d in ['1', '9', '7', '3']) {
+        await tester.tap(find.bySemanticsLabel(d));
+      }
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_10b_set_pin.png'));
+    });
+  }
 
   for (final dark in [false, true]) {
     final mode = dark ? 'dark' : 'light';

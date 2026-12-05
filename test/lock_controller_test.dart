@@ -274,18 +274,19 @@ void main() {
     });
 
     test('the fingerprint dialog itself does not lock the app', () async {
-      final c = await withPin();
-      await c.setBiometricsEnabled(true);
-      await c.setLockAfter(LockAfter.immediately);
-      final b = _PausingAuth(c);
-      final c2 = LockController(store, b, clock: () => now, iterations: 50, hashInBackground: false);
-      await c2.init();
-      await c2.verifyPin('1234');
-      b.controller = c2;
-      await c2.unlockWithBiometrics(); // not locked → no-op; call through setBiometricsEnabled instead
-      await c2.setBiometricsEnabled(true);
-      expect(b.calls, 1);
-      expect(c2.locked, isFalse);
+      await withPin(); // saved in [store]
+      final auth = _PausingAuth();
+      final c = LockController(store, auth, clock: () => now, iterations: 50, hashInBackground: false);
+      auth.controller = c;
+      await c.init();
+      expect(await c.verifyPin('1234'), PinCheck.ok);
+      expect(await c.setBiometricsEnabled(true), isTrue);
+      expect(auth.calls, 1);
+      expect(c.locked, isFalse, reason: 'background events during the prompt are ignored');
+      c.lock();
+      expect(await c.unlockWithBiometrics(), isTrue);
+      expect(c.locked, isFalse);
+      expect(auth.calls, 2, reason: 'no extra prompt from the resume during the prompt');
     });
   });
 
@@ -326,7 +327,6 @@ void main() {
 class _PausingAuth implements BiometricAuth {
   LockController? controller;
   int calls = 0;
-  _PausingAuth(this.controller);
 
   @override
   Future<bool> isAvailable() async => true;

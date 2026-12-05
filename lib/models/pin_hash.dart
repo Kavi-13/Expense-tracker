@@ -13,7 +13,7 @@ class PinHash {
 
   /// Default work factor: slow enough to make guessing from a copied hash costly,
   /// fast enough (well under a second on a phone) to unlock.
-  static const defaultIterations = 60000;
+  static const defaultIterations = 20000;
 
   static bool isValid(String pin) =>
       pin.length >= minLength && pin.length <= maxLength && RegExp(r'^\d+$').hasMatch(pin);
