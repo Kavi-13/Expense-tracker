@@ -71,7 +71,12 @@ class ReminderController extends ChangeNotifier {
   }
 
   /// Call when the app returns to the foreground (date may have changed).
-  Future<void> onResume() => replan();
+  /// Also re-reads notification permission: the user may have allowed (or blocked)
+  /// it in Android settings while the app was in the background.
+  Future<void> onResume() async {
+    if (_loaded && !_disposed && settings.enabled) permissionGranted = await scheduler.hasPermission();
+    await replan();
+  }
 
   // ---------------------------------------------------------------- settings
 
@@ -132,12 +137,17 @@ class ReminderController extends ChangeNotifier {
     final now = clock();
     final today = dateOnly(now);
     final yesterday = DateTime(today.year, today.month, today.day - 1);
-    final body = logBody;
+    // AppController only loads the viewed month (and earlier ones), so while the user
+    // browses a past month today's entries are unknown. Use what was seen the last
+    // time today's month was loaded, so browsing never brings back a logged day.
+    final known = _knownFor(today);
+    final isLogged = known == null ? app.isDayLogged : (DateTime d) => known.logged.contains(dayKey(d));
+    final body = known?.body ?? logBody;
     final sig = [
       settings.hashCode,
       dayKey(today),
-      app.isDayLogged(today),
-      app.isDayLogged(yesterday),
+      isLogged(today),
+      isLogged(yesterday),
       body,
       permissionGranted,
     ].join('|');
@@ -147,14 +157,44 @@ class ReminderController extends ChangeNotifier {
       planned = const [];
       await scheduler.cancelAll();
     } else {
-      planned = ReminderPlanner.plan(now: now, settings: settings, isLogged: app.isDayLogged, logBody: body);
+      planned = ReminderPlanner.plan(now: now, settings: settings, isLogged: isLogged, logBody: body);
       await scheduler.replaceAll(planned);
     }
     _notify();
   }
 
+  ({int day, Set<int> logged, String body})? _known;
+
+  /// Logged days (yesterday … end of horizon) and evening body as last seen while
+  /// today's month was loaded; null when the live data covers today (or nothing is known).
+  ({int day, Set<int> logged, String body})? _knownFor(DateTime today) {
+    if (app.month == monthStart(today)) {
+      _known = (
+        day: dayKey(today),
+        logged: {
+          for (var i = -1; i <= ReminderPlanner.horizonDays; i++)
+            if (app.isDayLogged(DateTime(today.year, today.month, today.day + i)))
+              dayKey(DateTime(today.year, today.month, today.day + i)),
+        },
+        body: logBody,
+      );
+      return null;
+    }
+    final k = _known;
+    return k != null && k.day == dayKey(today) ? k : null;
+  }
+
   /// "Next: today 9:00 pm" for the Settings screen, or null when off.
   PlannedReminder? get next => planned.isEmpty ? null : planned.first;
+
+  /// The reminder time as shown in Settings: "9:00 pm".
+  String get timeLabel => clockTime(settings.minuteOfDay);
+
+  /// "Next: Tue, 24 Nov 9:00 pm", or null when nothing is scheduled.
+  String? get nextLabel {
+    final n = next;
+    return n == null ? null : 'Next: ${dayTitle.format(n.at)} ${clockTime(n.at.hour * 60 + n.at.minute)}';
+  }
 
   void _notify() {
     if (!_disposed) notifyListeners();

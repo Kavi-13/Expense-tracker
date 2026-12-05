@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
+import '../controllers/reminder_controller.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import 'widgets/amount_field.dart';
@@ -18,6 +19,7 @@ class SettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
+    final reminders = context.watch<ReminderController?>();
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ScreenList(children: [
@@ -77,6 +79,7 @@ class SettingsView extends StatelessWidget {
             ),
           ]),
         ),
+        if (reminders != null) _ReminderCard(reminders),
         AppCard(
           child: Row(children: [
             Image.asset('assets/brand/ta_mark.png', width: 44, height: 44, semanticLabel: 'Techinsight AI logo'),
@@ -89,6 +92,104 @@ class SettingsView extends StatelessWidget {
             ),
           ]),
         ),
+      ]),
+    );
+  }
+}
+
+/// Settings → Daily reminder: on/off, time, weekdays, next-morning nudge.
+class _ReminderCard extends StatelessWidget {
+  final ReminderController reminders;
+  const _ReminderCard(this.reminders);
+
+  Future<void> _toggle(BuildContext context, bool on) async {
+    final ok = await reminders.setEnabled(on);
+    if (!context.mounted) return;
+    if (!ok) {
+      toast(context, 'Notifications are blocked. Allow them in Android settings.');
+    } else if (on && !reminders.batteryTipShown) {
+      await _batteryTip(context);
+    }
+  }
+
+  Future<void> _batteryTip(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keep reminders on time'),
+        content: const Text('Some phones (Xiaomi, Oppo, Vivo, Realme, Samsung) stop reminders to save battery. '
+            'Allow Budget Tracker to run in background: Settings → Battery → No restrictions.'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              reminders.openBatterySettings();
+            },
+            child: const Text('Open settings'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+        ],
+      ),
+    );
+    await reminders.markBatteryTipShown();
+  }
+
+  Future<void> _pickTime(BuildContext context) async {
+    final m = reminders.settings.minuteOfDay;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: m ~/ 60, minute: m % 60));
+    if (t != null) await reminders.setTime(t.hour * 60 + t.minute);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = reminders.settings;
+    final next = reminders.nextLabel;
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.notifications_active_outlined),
+          title: const Text('Daily reminder'),
+          subtitle: const Text("A nudge to log the day's spends. Skipped on days you already logged."),
+          value: s.enabled,
+          onChanged: (on) => _toggle(context, on),
+        ),
+        if (s.enabled) ...[
+          Divider(height: 1, color: AppColors.hairline),
+          ListTile(
+            leading: const Icon(Icons.schedule),
+            title: const Text('Time'),
+            trailing: Text(reminders.timeLabel, style: AppText.num),
+            onTap: () => _pickTime(context),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.sm),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              for (var d = 1; d <= 7; d++)
+                FilterChip(
+                  label: Text(weekdayLetters[d - 1]),
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                  tooltip: weekdayNames[d - 1],
+                  showCheckmark: false,
+                  selected: s.weekdays.contains(d),
+                  onSelected: (on) => reminders.setWeekdays(on ? {...s.weekdays, d} : ({...s.weekdays}..remove(d))),
+                ),
+            ]),
+          ),
+          Divider(height: 1, color: AppColors.hairline),
+          SwitchListTile(
+            secondary: const Icon(Icons.wb_sunny_outlined),
+            title: const Text('Remind me the next morning if I missed a day'),
+            value: s.missedNudge,
+            onChanged: reminders.setMissedNudge,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+            child: Text(next ?? (s.weekdays.isEmpty ? 'Pick at least one day.' : 'No reminder planned yet.'),
+                style: AppText.small),
+          ),
+        ],
       ]),
     );
   }

@@ -1,14 +1,18 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'controllers/app_controller.dart';
 import 'controllers/nav_controller.dart';
+import 'controllers/reminder_controller.dart';
 import 'core/theme.dart';
 import 'views/budgets_view.dart';
 import 'views/dashboard_view.dart';
 import 'views/home_view.dart';
 import 'views/insights_view.dart';
 import 'views/invest_view.dart';
+import 'views/quick_entry_view.dart';
 
 /// Follows the phone's light/dark setting with the TechInsight AI palettes.
 class BudgetApp extends StatefulWidget {
@@ -36,6 +40,12 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
   @override
   void didChangePlatformBrightness() => setState(() {});
 
+  /// Back from the background: the date may have changed, so reminders replan.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) context.read<ReminderController?>()?.onResume();
+  }
+
   @override
   Widget build(BuildContext context) {
     final pref = context.select<AppController, ThemePref>((a) => a.themePref);
@@ -55,9 +65,15 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
 }
 
 /// Bottom-nav shell: Home · Dashboard · Insights · Budgets · Invest.
-class AppShell extends StatelessWidget {
+/// Also opens quick entry for the day a tapped reminder asks for.
+class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
   static const _pages = <AppTab, Widget>{
     AppTab.home: HomeView(),
     AppTab.dashboard: DashboardView(),
@@ -66,10 +82,41 @@ class AppShell extends StatelessWidget {
     AppTab.invest: InvestView(),
   };
 
+  StreamSubscription<DateTime>? _openSub;
+  DateTime? _pendingDay; // tapped before the data finished loading
+
+  @override
+  void initState() {
+    super.initState();
+    _openSub = context.read<ReminderController?>()?.openDay.listen(_openDay);
+  }
+
+  @override
+  void dispose() {
+    _openSub?.cancel();
+    super.dispose();
+  }
+
+  void _openDay(DateTime day) {
+    if (!mounted) return;
+    if (!context.read<AppController>().hasData) {
+      setState(() => _pendingDay = day);
+      return;
+    }
+    Navigator.of(context).popUntil((r) => r.isFirst); // close Settings / sheets first
+    context.read<NavController>().go(AppTab.home);
+    showQuickEntry(context, day);
+  }
+
   @override
   Widget build(BuildContext context) {
     final nav = context.watch<NavController>();
     final ready = context.select<AppController, bool>((a) => a.hasData);
+    final pending = _pendingDay;
+    if (ready && pending != null) {
+      _pendingDay = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openDay(pending));
+    }
     return Scaffold(
       body: !ready
           ? const Center(child: CircularProgressIndicator())

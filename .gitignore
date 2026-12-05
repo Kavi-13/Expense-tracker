@@ -48,3 +48,4 @@ app.*.map.json
 .widget_preview/
 /release/
 /tool/screenshots/out/
+android/.kotlin/
