@@ -93,7 +93,7 @@ class _EntryRow extends StatelessWidget {
         SizedBox(width: 56, child: Text(dayShort.format(fromDayKey(e.day)), style: AppText.small)),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(e.isSplit ? '${e.kind.label} · split' : e.kind.label, style: AppText.body.copyWith(color: AppColors.text)),
+            Text(e.isSplit ? '${e.kind.label} · from split' : e.kind.label, style: AppText.body.copyWith(color: AppColors.text)),
             if (e.note.isNotEmpty) Text(e.note, style: AppText.small, overflow: TextOverflow.ellipsis),
           ]),
         ),

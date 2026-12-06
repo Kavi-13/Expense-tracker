@@ -116,6 +116,28 @@ class QuickEntryController extends ChangeNotifier {
       createMasterForRow(EntrySection.expense, row, name, kind: kind);
 
   List<Entry> get saved => app.entriesOn(day);
+
+  /// The Saved card starts collapsed (the header line already sums it up).
+  bool savedExpanded = false;
+  void toggleSaved() {
+    savedExpanded = !savedExpanded;
+    notifyListeners();
+  }
+
+  /// Saved entries under their section (a split share is a Receivable, like a row
+  /// typed in that section), in section order, with each section's total.
+  List<({EntrySection section, List<Entry> entries, int total})> get savedGroups {
+    final list = saved;
+    return [
+      for (final s in EntrySection.values)
+        if (list.any((e) => EntrySectionX.of(e.kind) == s))
+          (
+            section: s,
+            entries: [for (final e in list) if (EntrySectionX.of(e.kind) == s) e],
+            total: list.where((e) => EntrySectionX.of(e.kind) == s).fold(0, (a, e) => a + e.amountPaise),
+          ),
+    ];
+  }
   bool get isNoSpend => app.isNoSpend(day);
 
   void toggle(EntrySection s) {
@@ -176,7 +198,7 @@ class QuickEntryController extends ChangeNotifier {
   int? openReceivable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.owesYou;
   int? openPayable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.youOwe;
 
-  static const _shortLabels = ['Out', 'In', 'Invested', 'Lent', 'Borrowed'];
+  static const _shortLabels = ['Out', 'In', 'Invested', 'Receivable', 'Payable'];
 
   /// "Out ₹610 · In ₹2,000 · Invested ₹1,000" — only sections with a non-zero total.
   String get headerSummary => [

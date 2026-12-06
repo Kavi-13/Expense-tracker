@@ -17,6 +17,7 @@ import 'package:budget_tracker/data/reminder_scheduler.dart';
 import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
 import 'package:budget_tracker/views/insights_view.dart';
 import 'package:budget_tracker/views/expense_sheet.dart';
@@ -529,5 +530,30 @@ void main() {
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_12d_remind_sending.png'));
     });
+  });
+
+  testWidgets('light quick entry saved, grouped', (tester) async {
+    tester.view
+      ..physicalSize = const Size(_w * 2, _h * 2)
+      ..devicePixelRatio = 2;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(() {
+      tester.view.reset();
+      tester.platformDispatcher.clearPlatformBrightnessTestValue();
+    });
+    late AppController app;
+    await tester.runAsync(() async {
+      app = await _app();
+      final exp = app.entriesOn(DateTime(2026, 11, 24)).firstWhere((x) => x.kind == EntryKind.expense);
+      await app.splitExpense(exp, exp.amountPaise ~/ 2, [SplitShare(1, exp.amountPaise - exp.amountPaise ~/ 2)]);
+    });
+    await tester.pumpWidget(_shell(app, NavController()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Quick entry for today'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_6b_quick_entry_collapsed.png'));
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_6c_quick_entry_saved.png'));
   });
 }

@@ -228,36 +228,54 @@ class _SavedCard extends StatelessWidget {
     return e.kind == EntryKind.lent ? c.app.splitExpenseOf(e) : null;
   }
 
+  Widget _row(BuildContext context, QuickEntryController c, Entry e) {
+    final sheet = _sheetEntry(c, e);
+    return InkWell(
+      onTap: sheet == null ? null : () => showExpenseSheet(context, sheet),
+      child: Row(children: [
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Row(children: [
+            Flexible(child: Text(c.savedLabel(e).isEmpty ? e.kind.label : c.savedLabel(e), style: AppText.body.copyWith(color: AppColors.text), overflow: TextOverflow.ellipsis)),
+            if (e.kind == EntryKind.repayment || e.kind == EntryKind.paidBack) ...[const SizedBox(width: AppSpace.xs), Tag(e.kind.label, color: e.kind.color)],
+            if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Monthly', color: AppColors.accent)],
+            if (e.pending) ...[const SizedBox(width: AppSpace.xs), Tag('Pending', color: AppColors.warn)],
+            if (e.isSplit) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.receivable)],
+          ]),
+        ),
+        Text(inr(e.amountPaise), style: AppText.num),
+        IconButton(
+          tooltip: sheet != null ? 'Open expense' : 'Delete entry',
+          icon: Icon(sheet != null ? Icons.chevron_right : Icons.delete_outline, size: 20, color: AppColors.muted),
+          onPressed: sheet != null ? () => showExpenseSheet(context, sheet) : () => _delete(context, c, e),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = context.read<QuickEntryController>();
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.xs, AppSpace.xs),
+    final c = context.watch<QuickEntryController>();
+    final n = saved.length;
+    return CollapsibleSection(
+      color: AppColors.muted,
+      title: 'Saved',
+      summary: n == 1 ? '1 entry' : '$n entries',
+      expanded: c.savedExpanded,
+      onToggle: c.toggleSaved,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const CardTitle('Saved'),
-        for (final e in saved)
-          InkWell(
-            onTap: _sheetEntry(c, e) == null ? null : () => showExpenseSheet(context, _sheetEntry(c, e)!),
+        for (final g in c.savedGroups) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.xs, AppSpace.sm, AppSpace.md, AppSpace.xs),
             child: Row(children: [
-            Dot(e.kind.color),
-            const SizedBox(width: AppSpace.sm),
-            Text(e.kind.label, style: AppText.body.copyWith(color: AppColors.text)),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Row(children: [
-                Flexible(child: Text(c.savedLabel(e), style: AppText.small, overflow: TextOverflow.ellipsis)),
-                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Monthly', color: AppColors.accent)],
-                if (e.pending) ...[const SizedBox(width: AppSpace.xs), Tag('Pending', color: AppColors.warn)],
-                if (e.isSplit) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.receivable)],
-              ]),
-            ),
-            Text(inr(e.amountPaise), style: AppText.num),
-            IconButton(
-              tooltip: _sheetEntry(c, e) != null ? 'Open expense' : 'Delete entry',
-              icon: Icon(_sheetEntry(c, e) != null ? Icons.chevron_right : Icons.delete_outline, size: 20, color: AppColors.muted),
-              onPressed: _sheetEntry(c, e) != null ? () => showExpenseSheet(context, _sheetEntry(c, e)!) : () => _delete(context, c, e),
-            ),
-          ])),
+              Dot(g.section.kinds.first.color),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(child: Text(g.section.title, style: AppText.rowLabel.copyWith(fontWeight: FontWeight.w600, color: AppColors.text))),
+              Text(inr(g.total), style: AppText.num.copyWith(fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          for (final e in g.entries) _row(context, c, e),
+        ],
       ]),
     );
   }
