@@ -28,6 +28,17 @@ class Entry {
   /// auto-entries from counting as "logged" days.
   final int? batchId;
 
+  /// Pay & log: the UPI transaction reference, payee name and UPI ID (VPA).
+  final String? upiRef, payee, vpa;
+
+  /// Paid through a UPI app that gave no clear answer; waits for the user (or a bank
+  /// SMS with the same [upiRef]) to confirm. Counts as spent until then (conservative).
+  final bool pending;
+
+  /// An expense and the "owes you" shares split from it share this id, so the split
+  /// can be shown, changed or removed as one.
+  final int? splitGroup;
+
   const Entry({
     this.id,
     required this.kind,
@@ -37,19 +48,33 @@ class Entry {
     this.personId,
     this.note = '',
     this.batchId,
+    this.upiRef,
+    this.payee,
+    this.vpa,
+    this.pending = false,
+    this.splitGroup,
   });
 
   bool get isBulk => batchId != null;
 
-  Entry copyWith({int? id, int? personId, String? category}) => Entry(
+  bool get isSplit => splitGroup != null;
+
+  Entry copyWith({int? id, int? personId, String? category, int? amountPaise, bool? pending, int? splitGroup,
+          String? upiRef, bool clearSplit = false}) =>
+      Entry(
         id: id ?? this.id,
         kind: kind,
-        amountPaise: amountPaise,
+        amountPaise: amountPaise ?? this.amountPaise,
         day: day,
         category: category ?? this.category,
         personId: personId ?? this.personId,
         note: note,
         batchId: batchId,
+        upiRef: upiRef ?? this.upiRef,
+        payee: payee,
+        vpa: vpa,
+        pending: pending ?? this.pending,
+        splitGroup: clearSplit ? null : splitGroup ?? this.splitGroup,
       );
 
   Map<String, Object?> toMap() => {
@@ -61,6 +86,11 @@ class Entry {
         'person_id': personId,
         'note': note,
         'batch_id': batchId,
+        'upi_ref': upiRef,
+        'payee': payee,
+        'vpa': vpa,
+        'pending': pending ? 1 : 0,
+        'split_group': splitGroup,
       };
 
   factory Entry.fromMap(Map<String, Object?> m) => Entry(
@@ -72,6 +102,11 @@ class Entry {
         personId: m['person_id'] as int?,
         note: (m['note'] as String?) ?? '',
         batchId: m['batch_id'] as int?,
+        upiRef: m['upi_ref'] as String?,
+        payee: m['payee'] as String?,
+        vpa: m['vpa'] as String?,
+        pending: (m['pending'] as int? ?? 0) == 1,
+        splitGroup: m['split_group'] as int?,
       );
 }
 

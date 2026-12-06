@@ -12,6 +12,7 @@ import '../controllers/view_models.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
 import 'bulk_entry_view.dart';
+import 'expense_sheet.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
@@ -220,6 +221,14 @@ class _SavedCard extends StatelessWidget {
     }
   }
 
+  /// Expenses (and the shares split from one) open the expense sheet; a share is
+  /// never deleted on its own, so the split's total stays right.
+  static Entry? _sheetEntry(QuickEntryController c, Entry e) {
+    if (e.id == null) return null;
+    if (e.kind == EntryKind.expense) return e;
+    return e.kind == EntryKind.lent ? c.app.splitExpenseOf(e) : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.read<QuickEntryController>();
@@ -228,7 +237,9 @@ class _SavedCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const CardTitle('Saved'),
         for (final e in saved)
-          Row(children: [
+          InkWell(
+            onTap: _sheetEntry(c, e) == null ? null : () => showExpenseSheet(context, _sheetEntry(c, e)!),
+            child: Row(children: [
             Dot(e.kind.color),
             const SizedBox(width: AppSpace.sm),
             Text(e.kind.label, style: AppText.body.copyWith(color: AppColors.text)),
@@ -236,16 +247,18 @@ class _SavedCard extends StatelessWidget {
             Expanded(
               child: Row(children: [
                 Flexible(child: Text(c.savedLabel(e), style: AppText.small, overflow: TextOverflow.ellipsis)),
-                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.accent)],
+                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Monthly', color: AppColors.accent)],
+                if (e.pending) ...[const SizedBox(width: AppSpace.xs), Tag('Pending', color: AppColors.warn)],
+                if (e.isSplit) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.receivable)],
               ]),
             ),
             Text(inr(e.amountPaise), style: AppText.num),
             IconButton(
-              tooltip: 'Delete entry',
-              icon: Icon(Icons.delete_outline, size: 20, color: AppColors.muted),
-              onPressed: () => _delete(context, c, e),
+              tooltip: _sheetEntry(c, e) != null ? 'Open expense' : 'Delete entry',
+              icon: Icon(_sheetEntry(c, e) != null ? Icons.chevron_right : Icons.delete_outline, size: 20, color: AppColors.muted),
+              onPressed: _sheetEntry(c, e) != null ? () => showExpenseSheet(context, _sheetEntry(c, e)!) : () => _delete(context, c, e),
             ),
-          ]),
+          ])),
       ]),
     );
   }

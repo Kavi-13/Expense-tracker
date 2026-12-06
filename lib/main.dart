@@ -3,9 +3,14 @@ import 'package:provider/provider.dart';
 
 import 'app.dart';
 import 'controllers/app_controller.dart';
+import 'controllers/backup_controller.dart';
+import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
 import 'controllers/reminder_controller.dart';
+import 'data/backup_files.dart';
+import 'data/biometric_auth.dart';
 import 'data/local_notification_scheduler.dart';
+import 'data/secure_store.dart';
 import 'data/sqflite_repository.dart';
 
 Future<void> main() async {
@@ -14,18 +19,25 @@ Future<void> main() async {
   final app = AppController(repo);
   await app.loadPrefs(); // appearance, before the first frame
   final reminders = ReminderController(app, LocalNotificationScheduler());
+  // App lock is read before the first frame, so a locked app never flashes its data.
+  final lock = LockController(DeviceSecureStore(), DeviceBiometricAuth());
+  await lock.init().catchError((Object e) => debugPrint('App lock init failed: $e'));
+  final backup = BackupController(app, DeviceBackupFiles());
   final loading = app.load();
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: app),
       ChangeNotifierProvider(create: (_) => NavController()),
       ChangeNotifierProvider.value(value: reminders),
+      ChangeNotifierProvider.value(value: lock),
+      ChangeNotifierProvider.value(value: backup),
     ],
     child: const BudgetApp(),
   ));
   // Reminders need the month's data for their message, and init() emits the launching
   // notification's day on openDay — so wait for the first frame, where AppShell subscribes.
   // Neither blocks the first frame.
+  loading.then((_) => backup.init()).catchError((Object e) => debugPrint('Backup init failed: $e'));
   loading
       .then((_) => WidgetsBinding.instance.endOfFrame)
       .then((_) => reminders.init())

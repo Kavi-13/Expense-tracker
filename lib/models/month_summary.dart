@@ -67,6 +67,10 @@ class MonthSummary {
   int get loggedDayCount => lastLoggableDay - missedDays.length;
   List<int> get noSpendDayList => [for (var d = 1; d <= lastLoggableDay; d++) if (dayState(d) == DayState.noSpend) d];
 
+  /// Spent and limit (0 = none) for one category this month.
+  ({int spent, int limit}) budgetOf(String category) =>
+      (spent: spentByCategory[category] ?? 0, limit: budgets[category] ?? 0);
+
   int get budgetTotal => budgets.values.fold(0, (a, b) => a + b);
   int get budgetedSpent => budgets.keys.fold(0, (a, c) => a + (spentByCategory[c] ?? 0));
   int get budgetLeft => budgetTotal - spent;

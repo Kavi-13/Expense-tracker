@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'controllers/app_controller.dart';
+import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
 import 'controllers/reminder_controller.dart';
 import 'core/theme.dart';
@@ -12,6 +13,7 @@ import 'views/dashboard_view.dart';
 import 'views/home_view.dart';
 import 'views/insights_view.dart';
 import 'views/invest_view.dart';
+import 'views/lock_screen.dart';
 import 'views/quick_entry_view.dart';
 
 /// Follows the phone's light/dark setting with the TechInsight AI palettes.
@@ -40,10 +42,19 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
   @override
   void didChangePlatformBrightness() => setState(() {});
 
-  /// Back from the background: the date may have changed, so reminders replan.
+  /// Back from the background: the date may have changed, so reminders replan,
+  /// and the app lock decides whether to cover the app.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) context.read<ReminderController?>()?.onResume();
+    final lock = context.read<LockController?>();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        lock?.onResume();
+        context.read<ReminderController?>()?.onResume();
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        lock?.onBackground();
+      case _:
+    }
   }
 
   @override
@@ -60,7 +71,25 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
       theme: buildTheme(b), // also points AppColors at this palette
       // Keyed so every screen rebuilds with the new palette (controllers live above, no data lost).
       home: KeyedSubtree(key: ValueKey(b), child: const AppShell()),
+      builder: (context, child) => _LockGate(child: child!),
     );
+  }
+}
+
+/// Covers every screen (dialogs and pushed pages too) with the [LockScreen] while
+/// the app is locked. The app underneath keeps its state but is not painted,
+/// focused or read out.
+class _LockGate extends StatelessWidget {
+  final Widget child;
+  const _LockGate({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = context.select<LockController?, bool>((l) => l?.locked ?? false);
+    return Stack(children: [
+      Offstage(offstage: locked, child: ExcludeFocus(excluding: locked, child: child)),
+      if (locked) const Positioned.fill(child: LockScreen()),
+    ]);
   }
 }
 

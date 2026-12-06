@@ -1,7 +1,12 @@
+import '../models/backup.dart';
 import '../models/categories.dart';
 
 export '../models/categories.dart' show DuplicateCategoryError;
 import '../models/entry.dart';
+
+/// Version of the stored data layout. SQLite migrates up to it; backups record it
+/// and a backup from a newer version is refused.
+const dataSchemaVersion = 6;
 
 /// Storage contract. Views never see this; controllers do.
 /// A future Google Sheets sync is another implementation or a decorator of this.
@@ -14,6 +19,12 @@ abstract class BudgetRepository {
   /// Also deletes every entry of [replaceBatches] in the same transaction (bulk re-split).
   Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const [], List<int> replaceBatches = const []});
   Future<void> deleteEntry(int id);
+
+  /// In one transaction: creates [newPeople] (negative personId placeholders as in
+  /// [saveEntries]), replaces each entry of [update] (matched by id), inserts [insert]
+  /// and deletes [delete]. Used to split, re-split or un-split a saved expense.
+  Future<void> updateEntries(
+      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []});
 
   /// Deletes every entry of one bulk split. Returns how many were removed.
   Future<int> deleteBatch(int batchId);
@@ -53,6 +64,14 @@ abstract class BudgetRepository {
 
   Future<int> getInt(String key, {int fallback = 0});
   Future<void> setInt(String key, int value);
+
+  // ---- backup ----
+  /// Every row of every table (ids kept), stamped with the storage schema version.
+  Future<BackupSnapshot> exportAll();
+
+  /// Replaces ALL data with [snapshot] in one transaction, keeping its ids so
+  /// person/category links hold. On any failure nothing changes.
+  Future<void> importAll(BackupSnapshot snapshot);
 }
 
 class SettingKeys {
@@ -76,4 +95,21 @@ class SettingKeys {
   /// Last level shown for a banded mindset metric (InsightLevel.index + 1; 0 = none),
   /// so the feed does not flicker around a band edge (hysteresis, spec Part 4).
   static String mindsetLevel(String metricId) => 'mindset_level_$metricId';
+
+  /// Backup: when the last backup file was written (ms since epoch; 0 = never),
+  /// and until when the Home "back up your data" nudge is hidden (ms since epoch).
+  static const lastBackupAt = 'backup_last_at';
+  static const backupNudgeUntil = 'backup_nudge_until';
+
+  /// Settings that belong to this phone, not to the data: a restore keeps the
+  /// phone's current values (reminders need this phone's notification permission).
+  static const deviceLocal = {
+    lastBackupAt,
+    backupNudgeUntil,
+    reminderEnabled,
+    reminderMinute,
+    reminderDays,
+    reminderMissed,
+    reminderBatteryTipShown,
+  };
 }

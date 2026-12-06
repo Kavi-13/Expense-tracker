@@ -49,3 +49,10 @@ app.*.map.json
 /release/
 /tool/screenshots/out/
 android/.kotlin/
+
+# release signing (keep a private backup; never commit)
+android/key.properties
+android/keys/
+*.jks
+*.keystore
+android/build/

@@ -28,6 +28,10 @@ String inrShort(int paise) {
 String _trim(double v) => v.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
 
 /// "1250.5" → 125050 paise. Null when empty, invalid or not positive.
+/// Paise as plain rupees for an input field: 40000 → "400", 40050 → "400.50".
+String rupeesText(int paise) =>
+    paise % 100 == 0 ? '${paise ~/ 100}' : '${paise ~/ 100}.${(paise % 100).toString().padLeft(2, '0')}';
+
 int? parsePaise(String text) {
   final t = text.replaceAll(',', '').trim();
   if (!RegExp(r'^\d{1,9}(\.\d{0,2})?$').hasMatch(t)) return null;
