@@ -461,9 +461,26 @@ class _LockCard extends StatelessWidget {
                 'which deletes everything. Download a backup first.', style: AppText.small),
           ),
         ],
+        const _AboutCard(),
       ]),
     );
   }
+}
+
+/// Who made the app and who owns it.
+class _AboutCard extends StatelessWidget {
+  const _AboutCard();
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const CardTitle('About'),
+          const SizedBox(height: AppSpace.xs),
+          Text('Made by TechInsight AI', style: AppText.body.copyWith(color: AppColors.text)),
+          const SizedBox(height: AppSpace.xs),
+          Text('© 2026 Kaviraj P R and TechInsight AI. All rights reserved.', style: AppText.small),
+        ]),
+      );
 }
 
 /// Saves (or shares) a backup file and says how it went. Used by Settings and the Home nudge.

@@ -49,3 +49,8 @@ Requires Flutter 3.50+. APKs are attached to each GitHub Release.
 
 ## Licence
 Not yet chosen — all rights reserved until a licence is added.
+
+## Copyright
+
+© 2026 Kaviraj P R and TechInsight AI. All rights reserved. Made by TechInsight AI.
+This is proprietary software; see [LICENSE](LICENSE). No licence is granted by viewing this repository.
