@@ -22,6 +22,27 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_tracker/whatsapp").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "open" -> result.success(openWhatsApp(call.argument<String>("phone"), call.argument<String>("text")))
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Opens the chat with [phone] (digits with country code) and [text] typed in. WhatsApp first, then Business. */
+    private fun openWhatsApp(phone: String?, text: String?): Boolean {
+        if (phone.isNullOrEmpty() || !phone.all { it.isDigit() }) return false
+        val uri = Uri.parse("https://api.whatsapp.com/send?phone=$phone&text=" + Uri.encode(text ?: ""))
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(pkg))
+                return true
+            } catch (e: ActivityNotFoundException) {
+                // not installed, try the next one
+            }
+        }
+        return false
     }
 
     /** UPI apps installed on the phone (needs the <queries> entry in the manifest on Android 11+). */

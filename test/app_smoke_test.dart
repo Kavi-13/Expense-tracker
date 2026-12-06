@@ -49,7 +49,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Safe to spend'), findsOneWidget);
 
-    for (final label in ['Dashboard', 'Insights', 'Budgets', 'Invest', 'Home']) {
+    for (final label in ['Insights', 'Budgets', 'Invest', 'People', 'Home']) {
       await tester.tap(tab(label));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'tab $label');
@@ -83,6 +83,49 @@ void main() {
 
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Insights has Overview, Mindset and Notes tabs', (tester) async {
+    final app = await _seededApp();
+    await tester.pumpWidget(_shell(app));
+    await tester.pumpAndSettle();
+    await tester.tap(tab('Insights'));
+    await tester.pumpAndSettle();
+    expect(find.text('Real income'), findsOneWidget); // Overview
+    await tester.tap(find.text('Mindset'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payday'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('People: open a person, remind asks for a WhatsApp number', (tester) async {
+    final app = await _seededApp();
+    await tester.pumpWidget(_shell(app));
+    await tester.pumpAndSettle();
+    await tester.tap(tab('People'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remind on WhatsApp'), findsOneWidget);
+
+    await tester.tap(find.text('Ravi Kumar'));
+    await tester.pumpAndSettle();
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Add WhatsApp number to remind'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Remind on WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(find.text('No WhatsApp number · tap to add'), findsOneWidget);
+    expect(find.text('Pick people'), findsOneWidget); // nothing sendable yet
+
+    await app.updatePerson(app.people.single.id!, name: 'Ravi Kumar', phone: '98400 12345');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(find.text('Send to 1 person'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

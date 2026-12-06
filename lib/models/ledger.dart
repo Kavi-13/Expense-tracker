@@ -18,7 +18,7 @@ class Ledger {
   Ledger._(this.balances);
 
   factory Ledger.from(List<Person> people, List<Entry> entries) {
-    final sorted = [...entries]..sort((a, b) => a.day.compareTo(b.day));
+    final sorted = [...entries]..sort(byDayThenId);
     final out = <PersonBalance>[];
     for (final p in people) {
       var rec = 0, pay = 0;

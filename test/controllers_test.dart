@@ -615,16 +615,17 @@ void main() {
       nav.addListener(() => count++);
       nav.go(AppTab.home);
       expect(count, 0);
-      expect(nav.handle(InsightAction.budgets), isFalse);
+      nav.handle(InsightAction.budgets);
       expect(nav.tab, AppTab.budgets);
-      expect(nav.handle(InsightAction.invest), isFalse);
+      nav.handle(InsightAction.invest);
       expect(nav.tab, AppTab.invest);
-      expect(nav.handle(InsightAction.people), isTrue);
-      expect(nav.tab, AppTab.invest);
-      expect(nav.handle(InsightAction.home), isFalse);
+      nav.handle(InsightAction.people);
+      expect(nav.tab, AppTab.people);
+      nav.handle(InsightAction.home);
       expect(nav.tab, AppTab.home);
-      expect(nav.handle(InsightAction.none), isFalse);
-      expect(count, 3);
+      nav.handle(InsightAction.none);
+      expect(nav.tab, AppTab.home);
+      expect(count, 4);
     });
   });
 }

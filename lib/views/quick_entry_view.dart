@@ -1,5 +1,3 @@
-import 'package:flutter/services.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -16,6 +14,7 @@ import 'expense_sheet.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
+import 'widgets/contact_pick.dart';
 import 'widgets/link_field.dart';
 
 /// Opens the quick-entry sheet for [day], first switching to that day's month
@@ -387,29 +386,10 @@ class _RowEditor extends StatelessWidget {
 /// Picks a phone contact as this row's person (existing person if the name matches).
 /// Returns true when one was picked.
 Future<bool> _pickContact(BuildContext context, QuickEntryController c, EntrySection s, int i) async {
-  final app = c.app;
-  try {
-    final status = await FlutterContacts.permissions.request(PermissionType.read);
-    if (status != PermissionStatus.granted && status != PermissionStatus.limited) {
-      if (context.mounted) toast(context, 'Contacts permission denied — type the name instead');
-      return false;
-    }
-    final contact = await FlutterContacts.native.showPicker(properties: {ContactProperty.phone});
-    final name = contact?.displayName?.trim() ?? '';
-    if (contact == null || name.isEmpty) return false;
-    final existing = app.people.where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
-    c.setPerson(
-      s,
-      i,
-      existing != null
-          ? PersonRef(id: existing.id, name: existing.name, phone: existing.phone)
-          : PersonRef(name: name, phone: contact.phones.firstOrNull?.number),
-    );
-    return true;
-  } on PlatformException {
-    if (context.mounted) toast(context, 'Contacts permission denied — type the name instead');
-    return false;
-  }
+  final p = await pickContactPerson(context);
+  if (p == null) return false;
+  c.setPerson(s, i, p);
+  return true;
 }
 
 /// The row's link field: the section's master list, or a person.
