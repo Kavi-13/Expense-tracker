@@ -170,6 +170,11 @@ class BackupCodec {
         personId: _int(r, 'person_id', t, nullable: true),
         note: _str(r, 'note', t, nullable: true) ?? '',
         batchId: _int(r, 'batch_id', t, nullable: true),
+        upiRef: _str(r, 'upi_ref', t, nullable: true),
+        payee: _str(r, 'payee', t, nullable: true),
+        vpa: _str(r, 'vpa', t, nullable: true),
+        pending: _flag(r, 'pending', t),
+        splitGroup: _int(r, 'split_group', t, nullable: true),
       );
       if (e.amountPaise <= 0) throw _bad(t, 'an amount is not above zero');
       if (e.personId != null && !personIds.contains(e.personId)) throw _bad(t, 'an entry points to a missing person');

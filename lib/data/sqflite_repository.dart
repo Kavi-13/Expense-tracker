@@ -37,6 +37,7 @@ class SqfliteRepository implements BudgetRepository {
         await _createV2Tables(db);
         await _addV4Columns(db);
         await _migrateToV5(db);
+        await _addV6Columns(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
@@ -46,6 +47,7 @@ class SqfliteRepository implements BudgetRepository {
         }
         if (from < 4) await _addV4Columns(db);
         if (from < 5) await _migrateToV5(db);
+        if (from < 6) await _addV6Columns(db);
       },
     );
     return SqfliteRepository._(db);
@@ -65,6 +67,15 @@ class SqfliteRepository implements BudgetRepository {
   }
 
   /// v4: expense categories can be marked as fixed obligations (EMI, loan) for FOIR.
+  /// v6: Pay & log (UPI ref, payee, UPI ID, pending) and split groups.
+  static Future<void> _addV6Columns(Database db) => db.transaction((txn) async {
+        for (final c in ['upi_ref TEXT', 'payee TEXT', 'vpa TEXT', 'pending INTEGER NOT NULL DEFAULT 0', 'split_group INTEGER']) {
+          await txn.execute('ALTER TABLE entries ADD COLUMN $c');
+        }
+        await txn.execute('CREATE INDEX idx_entries_split ON entries(split_group)');
+        await txn.execute('CREATE INDEX idx_entries_upi_ref ON entries(upi_ref)');
+      });
+
   static Future<void> _addV4Columns(DatabaseExecutor db) =>
       db.execute('ALTER TABLE categories ADD COLUMN obligation INTEGER NOT NULL DEFAULT 0');
 
@@ -180,6 +191,33 @@ class SqfliteRepository implements BudgetRepository {
 
   @override
   Future<void> deleteEntry(int id) => _db.delete('entries', where: 'id = ?', whereArgs: [id]);
+
+  @override
+  Future<void> updateEntries(
+      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []}) {
+    if ([...update, ...insert].any((e) => e.amountPaise <= 0)) return Future.error(ArgumentError('amount must be > 0'));
+    return _db.transaction((txn) async {
+      final ids = <int>[];
+      for (final person in newPeople) {
+        ids.add(await txn.insert('people', person.toMap()..remove('id')));
+      }
+      Entry resolve(Entry e) {
+        final pid = e.personId;
+        return pid != null && pid < 0 ? e.copyWith(personId: ids[-pid - 1]) : e;
+      }
+
+      for (final id in delete) {
+        await txn.delete('entries', where: 'id = ?', whereArgs: [id]);
+      }
+      for (final e in update) {
+        final n = await txn.update('entries', resolve(e).toMap()..remove('id'), where: 'id = ?', whereArgs: [e.id]);
+        if (n != 1) throw StateError('entry ${e.id} not found');
+      }
+      for (final e in insert) {
+        await txn.insert('entries', resolve(e).toMap()..remove('id'));
+      }
+    });
+  }
 
   @override
   Future<int> deleteBatch(int batchId) => _db.delete('entries', where: 'batch_id = ?', whereArgs: [batchId]);

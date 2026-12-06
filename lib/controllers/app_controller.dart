@@ -11,6 +11,8 @@ import '../models/ledger.dart';
 import '../models/mindset/mindset_insights.dart';
 import '../models/mindset/score.dart';
 import '../models/month_summary.dart';
+import '../models/split.dart';
+import '../models/upi.dart';
 
 /// App appearance: follow the phone, or force light / dark.
 enum ThemePref { system, light, dark }
@@ -143,6 +145,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _derive() {
+    _recent = null;
     final from = dayKey(month);
     summary = MonthSummary(
       month: month,
@@ -271,6 +274,157 @@ class AppController extends ChangeNotifier {
 
   Future<void> deleteEntry(int id) async {
     await repo.deleteEntry(id);
+    await load();
+  }
+
+  // ---- Pay & log, splits ----
+
+  /// The other entries of [e]'s split (the "owes you" shares), or empty.
+  List<Entry> splitPartsOf(Entry e) => e.splitGroup == null
+      ? const []
+      : _trendEntries.where((x) => x.splitGroup == e.splitGroup && x.id != e.id && x.kind == EntryKind.lent).toList();
+
+  /// Payments still waiting for "did it go through?" (expenses only; their shares follow).
+  List<Entry> get pendingPayments =>
+      _trendEntries.where((e) => e.pending && e.kind == EntryKind.expense).toList()..sort((a, b) => b.day.compareTo(a.day));
+
+  /// People and shops paid before, newest first, with the category used last time.
+  List<({UpiPayee payee, String? category, int lastPaise})>? _recent;
+  List<({UpiPayee payee, String? category, int lastPaise})> get recentPayees => _recent ??= _findRecentPayees();
+  List<({UpiPayee payee, String? category, int lastPaise})> _findRecentPayees() {
+    final seen = <String>{};
+    final out = <({UpiPayee payee, String? category, int lastPaise})>[];
+    final sorted = [..._trendEntries]..sort((a, b) => b.day != a.day ? b.day.compareTo(a.day) : (b.id ?? 0).compareTo(a.id ?? 0));
+    for (final e in sorted) {
+      final v = e.vpa;
+      if (v == null || e.kind != EntryKind.expense || !seen.add(v.toLowerCase())) continue;
+      out.add((payee: UpiPayee.manual(v, e.payee ?? ''), category: e.category, lastPaise: originalTotalOf(e)));
+    }
+    return out;
+  }
+
+  /// Category used last time for this UPI ID (null when never paid).
+  String? lastCategoryFor(String vpa) {
+    for (final p in recentPayees) {
+      if (p.payee.vpa.toLowerCase() == vpa.toLowerCase()) return p.category;
+    }
+    return null;
+  }
+
+  int _lastSplitGroup = 0;
+  int newSplitGroup() {
+    var id = clock().microsecondsSinceEpoch;
+    for (final e in _trendEntries) {
+      final g = e.splitGroup;
+      if (g != null && g >= id) id = g + 1;
+    }
+    if (id <= _lastSplitGroup) id = _lastSplitGroup + 1;
+    return _lastSplitGroup = id;
+  }
+
+  /// Saves a UPI payment: your share as an expense in [category], others' shares as
+  /// "owes you". [others] may refer to [newPeople] by negative ids. One transaction.
+  Future<void> savePayment({
+    required UpiPayee payee,
+    required int totalPaise,
+    required String category,
+    required DateTime day,
+    String note = '',
+    String? upiRef,
+    bool pending = false,
+    List<SplitShare> others = const [],
+    List<Person> newPeople = const [],
+  }) async {
+    final otherSum = others.fold(0, (a, s) => a + s.amountPaise);
+    final mine = totalPaise - otherSum;
+    if (totalPaise <= 0 || others.any((s) => s.amountPaise <= 0) || (others.isNotEmpty ? mine <= 0 : mine != totalPaise)) {
+      throw ArgumentError('Shares must be above zero and add up to the total');
+    }
+    final group = others.isEmpty ? null : newSplitGroup();
+    final base = Entry(
+      kind: EntryKind.expense,
+      amountPaise: mine,
+      day: dayKey(day),
+      category: category,
+      note: note.trim(),
+      upiRef: upiRef,
+      payee: payee.name,
+      vpa: payee.vpa,
+      pending: pending,
+      splitGroup: group,
+    );
+    await saveEntries([base, ...Split.receivables(base, others, group ?? 0)], newPeople);
+  }
+
+  /// What was paid before any split: the expense plus its "owes you" shares.
+  int originalTotalOf(Entry e) => Split.originalTotal(e, splitPartsOf(e));
+
+  /// For an "owes you" share of a split: the expense it was split from.
+  Entry? splitExpenseOf(Entry share) => share.splitGroup == null
+      ? null
+      : _trendEntries.where((x) => x.splitGroup == share.splitGroup && x.kind == EntryKind.expense).firstOrNull;
+
+  /// How much this person owes you now (0 when nothing or unknown).
+  int owesYouNow(int? personId) => personId == null ? 0 : ledger.of(personId)?.owesYou ?? 0;
+
+  /// Entries by id (for a flow that remembers what it saved).
+  List<Entry> entriesWithIds(Iterable<int> ids) {
+    final s = ids.toSet();
+    return _trendEntries.where((e) => s.contains(e.id)).toList();
+  }
+
+  /// Every entry saved for one payment (its expense and shares), by UPI ref.
+  List<Entry> entriesWithRef(String ref) => _trendEntries.where((e) => e.upiRef == ref).toList();
+
+  /// "Yes, it was paid": clears the pending flag on [items] (a payment and its
+  /// shares) and stores the bank's reference when the UPI app sent one.
+  Future<void> markPaid(List<Entry> items, {String? bankRef}) async {
+    if (items.isEmpty) return;
+    await repo.updateEntries(update: [for (final x in items) x.copyWith(pending: false, upiRef: bankRef)]);
+    await load();
+  }
+
+  /// Removes [items] in one go ("No, it failed", or undo right after paying).
+  Future<void> removeEntries(List<Entry> items) async {
+    if (items.isEmpty) return;
+    await repo.updateEntries(delete: [for (final x in items) x.id!]);
+    await load();
+  }
+
+  /// The payment [e] belongs to: itself plus its split shares.
+  List<Entry> paymentOf(Entry e) => [e, ...splitPartsOf(e)];
+
+  /// Splits (or re-splits) a saved expense: it becomes [minePaise], and each of
+  /// [others] owes you their share. Existing shares of this split are replaced.
+  Future<void> splitExpense(Entry e, int minePaise, List<SplitShare> others, {List<Person> newPeople = const []}) async {
+    final total = Split.originalTotal(e, splitPartsOf(e));
+    final err = Split.check(total, minePaise, [for (final s in others) s.amountPaise]);
+    if (err != null) throw ArgumentError(err);
+    if (minePaise == 0) throw ArgumentError('Keep a share for yourself, or delete the expense');
+    final group = e.splitGroup ?? newSplitGroup();
+    final updated = e.copyWith(amountPaise: minePaise, splitGroup: group);
+    await repo.updateEntries(
+      update: [updated],
+      delete: [for (final x in splitPartsOf(e)) x.id!],
+      insert: Split.receivables(updated, others, group),
+      newPeople: newPeople,
+    );
+    await load();
+  }
+
+  /// Undoes a split: the expense goes back to the full amount and its shares are removed.
+  Future<void> removeSplit(Entry e) async {
+    final parts = splitPartsOf(e);
+    await repo.updateEntries(
+      update: [e.copyWith(amountPaise: Split.originalTotal(e, parts), clearSplit: true)],
+      delete: [for (final x in parts) x.id!],
+    );
+    await load();
+  }
+
+  /// Deletes an expense together with the "owes you" shares split from it.
+  Future<void> deleteExpenseWithSplit(Entry e) async {
+    await repo.updateEntries(delete: [e.id!, for (final x in splitPartsOf(e)) x.id!]);
     await load();
   }
 

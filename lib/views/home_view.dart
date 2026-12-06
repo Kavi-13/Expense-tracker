@@ -10,6 +10,8 @@ import '../core/theme.dart';
 import 'bulk_entry_view.dart';
 import 'settings_view.dart';
 import 'people_view.dart';
+import 'expense_sheet.dart';
+import 'pay_view.dart';
 import 'quick_entry_view.dart';
 import 'widgets/common.dart';
 import 'widgets/copy_limits_button.dart';
@@ -38,16 +40,30 @@ class HomeView extends StatelessWidget {
           onPressed: () => openSettings(context),
         ),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
-        tooltip: 'Quick entry for today',
-        onPressed: () => showQuickEntry(context, app.today),
-        icon: const Icon(Icons.add),
-        label: const Text('Today'),
-      ),
+      floatingActionButton: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+        FloatingActionButton.extended(
+          heroTag: 'add',
+          tooltip: 'Quick entry for today',
+          onPressed: () => showQuickEntry(context, app.today),
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.primary,
+          icon: const Icon(Icons.add),
+          label: const Text('Add entry'),
+        ),
+        const SizedBox(height: AppSpace.md),
+        FloatingActionButton.extended(
+          heroTag: 'pay',
+          tooltip: 'Scan a UPI QR, pay and log it',
+          onPressed: () => openPay(context),
+          icon: const Icon(Icons.qr_code_scanner),
+          label: const Text('Scan & pay'),
+        ),
+      ]),
       body: ScreenList(
         onRefresh: app.load,
         children: [
           const _Hero(),
+          const _PendingPayments(),
           const _BackupNudge(),
           PairRow(
             StatTile(label: 'Income', value: inr(s.income), valueColor: AppColors.income),
@@ -312,6 +328,35 @@ class _InvestCard extends StatelessWidget {
           Expanded(child: Text('Total put in: ${inr(inv.total)}', style: AppText.small)),
           Text(streak == 0 ? 'No streak yet' : (streak == 1 ? '1 month' : '$streak months in a row'), style: AppText.small),
         ]),
+      ]),
+    );
+  }
+}
+
+/// Payments the UPI app gave no clear answer for: confirm or drop each.
+class _PendingPayments extends StatelessWidget {
+  const _PendingPayments();
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = context.watch<AppController>().pendingPayments;
+    if (pending.isEmpty) return const SizedBox.shrink();
+    return AppCard(
+      highlight: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.schedule, color: AppColors.warn),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(child: Text('${pending.length} ${pending.length == 1 ? 'payment needs' : 'payments need'} confirming', style: AppText.cardTitle)),
+        ]),
+        for (final e in pending.take(3))
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('${e.payee ?? e.category} · ${inr(context.read<AppController>().originalTotalOf(e))}'),
+            subtitle: Text('${dayShort.format(fromDayKey(e.day))} · did it go through?'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => showExpenseSheet(context, e),
+          ),
       ]),
     );
   }

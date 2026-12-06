@@ -19,6 +19,11 @@ import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/entry.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
 import 'package:budget_tracker/views/dashboard_view.dart';
+import 'package:budget_tracker/views/expense_sheet.dart';
+import 'package:budget_tracker/views/pay_view.dart';
+import 'package:budget_tracker/controllers/pay_controller.dart';
+import 'package:budget_tracker/controllers/quick_entry_controller.dart' show PersonRef;
+import 'package:budget_tracker/data/upi_launcher.dart';
 import 'package:budget_tracker/views/widgets/link_field.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -385,4 +390,82 @@ void main() {
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_8b_link_field_empty.png'));
     });
   }
+
+  group('pay & log', () {
+    Future<(AppController, BuildContext)> start(WidgetTester tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, _hTall * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      await tester.runAsync(() async => app = await _app());
+      await tester.pumpWidget(_shell(app, NavController()));
+      await tester.pumpAndSettle();
+      return (app, tester.element(find.byType(Scaffold).first));
+    }
+
+    Future<PayController> details(WidgetTester tester, BuildContext ctx, FakeUpiLauncher upi) async {
+      openPay(ctx, upi: upi, scanner: false);
+      await tester.pumpAndSettle();
+      final c = tester.element(find.byType(PayView)).read<PayController>();
+      await tester.runAsync(c.loadApps);
+      c.scanned('upi://pay?pa=saravanabhavan@icici&pn=Saravana%20Bhavan&mc=5812');
+      c.setAmount('1200');
+      c.setCategory('Food & groceries');
+      c.setNote('Team dinner');
+      c.toggleSplit(true);
+      c.addPerson(const PersonRef(name: 'Ravi Kumar'));
+      c.addPerson(const PersonRef(name: 'Suresh M'));
+      await tester.pumpAndSettle();
+      return c;
+    }
+
+    testWidgets('light home with Scan & pay', (tester) async {
+      await start(tester);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11a_home_pay.png'));
+    });
+
+    testWidgets('light pick payee', (tester) async {
+      final (_, ctx) = await start(tester);
+      openPay(ctx, upi: FakeUpiLauncher(), scanner: false);
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11b_pay_pick.png'));
+    });
+
+    testWidgets('light pay details with split', (tester) async {
+      final (_, ctx) = await start(tester);
+      await details(tester, ctx, FakeUpiLauncher());
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11c_pay_details.png'));
+    });
+
+    testWidgets('light paid', (tester) async {
+      final (_, ctx) = await start(tester);
+      final c = await details(tester, ctx, FakeUpiLauncher(reply: 'Status=SUCCESS&ApprovalRefNo=634829104472'));
+      await tester.runAsync(() => c.pay(package: UpiApp.paytmPackage));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11d_paid.png'));
+    });
+
+    testWidgets('light ask', (tester) async {
+      final (_, ctx) = await start(tester);
+      final c = await details(tester, ctx, FakeUpiLauncher());
+      await tester.runAsync(() => c.pay());
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11e_ask.png'));
+    });
+
+    testWidgets('light split later sheet', (tester) async {
+      final (app, ctx) = await start(tester);
+      final e = app.entriesOn(app.today).firstWhere((x) => x.kind == EntryKind.expense);
+      showExpenseSheet(ctx, e);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Split this expense'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11f_split_later.png'));
+    });
+  });
 }

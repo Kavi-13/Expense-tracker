@@ -35,21 +35,39 @@ class MemoryRepository implements BudgetRepository {
     }
     for (final e in entries) {
       final pid = e.personId;
-      _entries.add(Entry(
-        id: _nextEntry++,
-        kind: e.kind,
-        amountPaise: e.amountPaise,
-        day: e.day,
-        category: e.category,
-        personId: pid != null && pid < 0 ? ids[-pid - 1] : pid,
-        note: e.note,
-        batchId: e.batchId,
-      ));
+      _entries.add(e.copyWith(id: _nextEntry++, personId: pid != null && pid < 0 ? ids[-pid - 1] : pid));
     }
   }
 
   @override
   Future<void> deleteEntry(int id) async => _entries.removeWhere((e) => e.id == id);
+
+  @override
+  Future<void> updateEntries(
+      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []}) async {
+    if ([...update, ...insert].any((e) => e.amountPaise <= 0)) throw ArgumentError('amount must be > 0');
+    final missing = update.where((u) => !_entries.any((e) => e.id == u.id));
+    if (missing.isNotEmpty) throw StateError('entry ${missing.first.id} not found');
+    final ids = <int>[];
+    for (final p in newPeople) {
+      final id = _nextPerson++;
+      _people.add(Person(id: id, name: p.name, phone: p.phone));
+      ids.add(id);
+    }
+    Entry resolve(Entry e) {
+      final pid = e.personId;
+      return pid != null && pid < 0 ? e.copyWith(personId: ids[-pid - 1]) : e;
+    }
+
+    _entries.removeWhere((e) => delete.contains(e.id));
+    for (final u in update) {
+      final i = _entries.indexWhere((e) => e.id == u.id);
+      if (i >= 0) _entries[i] = resolve(u);
+    }
+    for (final e in insert) {
+      _entries.add(resolve(e).copyWith(id: _nextEntry++));
+    }
+  }
 
   @override
   Future<int> deleteBatch(int batchId) async {

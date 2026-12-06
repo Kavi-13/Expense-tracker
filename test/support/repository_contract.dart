@@ -76,6 +76,45 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
     });
   });
 
+  group('Pay & log fields and updateEntries', () {
+    test('UPI ref, payee, UPI ID, pending and split group round-trip', () async {
+      await repo.saveEntries([
+        const Entry(kind: EntryKind.expense, amountPaise: 40000, day: 20781, category: 'Food', note: 'Dinner', upiRef: 'R1', payee: 'Shop', vpa: 's@icici', pending: true, splitGroup: 7),
+        const Entry(kind: EntryKind.lent, amountPaise: 40000, day: 20781, personId: -1, upiRef: 'R1', pending: true, splitGroup: 7),
+      ], newPeople: [const Person(name: 'Ravi')]);
+      final all = await repo.entriesBetween(20781, 20781);
+      final ex = all.firstWhere((x) => x.kind == EntryKind.expense);
+      expect((ex.upiRef, ex.payee, ex.vpa, ex.pending, ex.splitGroup), ('R1', 'Shop', 's@icici', true, 7));
+      expect(all.firstWhere((x) => x.kind == EntryKind.lent).splitGroup, 7);
+    });
+
+    test('updateEntries updates, deletes, inserts and creates people in one go', () async {
+      await repo.saveEntries([exp(1200, n(5)), exp(50, n(5), 'Outing')]);
+      final before = await repo.entriesBetween(nov(5), nov(5));
+      final big = before.firstWhere((x) => x.amountPaise == rs(1200)), small = before.firstWhere((x) => x.amountPaise == rs(50));
+      await repo.updateEntries(
+        update: [big.copyWith(amountPaise: rs(400), splitGroup: 3)],
+        delete: [small.id!],
+        insert: [Entry(kind: EntryKind.lent, amountPaise: rs(800), day: nov(5), personId: -1, splitGroup: 3)],
+        newPeople: [const Person(name: 'Suresh')],
+      );
+      final after = await repo.entriesBetween(nov(5), nov(5));
+      expect(after.length, 2);
+      expect(after.firstWhere((x) => x.id == big.id).amountPaise, rs(400));
+      final lent = after.firstWhere((x) => x.kind == EntryKind.lent);
+      expect(lent.personId, (await repo.people()).single.id);
+      expect(lent.splitGroup, 3);
+    });
+
+    test('updateEntries changes nothing when an update id is unknown or an amount is bad', () async {
+      await repo.saveEntries([exp(100, n(6))]);
+      final x = (await repo.entriesBetween(nov(6), nov(6))).single;
+      await expectLater(repo.updateEntries(update: [x.copyWith(id: 99999, amountPaise: 1)], delete: [x.id!]), throwsA(anything));
+      await expectLater(repo.updateEntries(update: [x.copyWith(amountPaise: 0)]), throwsA(anything));
+      expect((await repo.entriesBetween(nov(6), nov(6))).single.amountPaise, rs(100));
+    });
+  });
+
   group('bulk splits (batchId)', () {
     List<Entry> batch(int id, int rupees, List<int> days, {EntryKind kind = EntryKind.income, String cat = 'Salary'}) => [
           for (final d in days)

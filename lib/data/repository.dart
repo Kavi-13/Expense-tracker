@@ -6,7 +6,7 @@ import '../models/entry.dart';
 
 /// Version of the stored data layout. SQLite migrates up to it; backups record it
 /// and a backup from a newer version is refused.
-const dataSchemaVersion = 5;
+const dataSchemaVersion = 6;
 
 /// Storage contract. Views never see this; controllers do.
 /// A future Google Sheets sync is another implementation or a decorator of this.
@@ -19,6 +19,12 @@ abstract class BudgetRepository {
   /// Also deletes every entry of [replaceBatches] in the same transaction (bulk re-split).
   Future<void> saveEntries(List<Entry> entries, {List<Person> newPeople = const [], List<int> replaceBatches = const []});
   Future<void> deleteEntry(int id);
+
+  /// In one transaction: creates [newPeople] (negative personId placeholders as in
+  /// [saveEntries]), replaces each entry of [update] (matched by id), inserts [insert]
+  /// and deletes [delete]. Used to split, re-split or un-split a saved expense.
+  Future<void> updateEntries(
+      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []});
 
   /// Deletes every entry of one bulk split. Returns how many were removed.
   Future<int> deleteBatch(int batchId);
